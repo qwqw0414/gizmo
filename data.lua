@@ -91,9 +91,9 @@ local function empty_slot_sprite(name, file_name)
   }
 end
 
--- The laser's beam is only a picture: control.lua applies the damage, so the beam's own
--- action is removed.
-local laser_beam = table.deepcopy(data.raw["beam"]["laser-beam"])
+-- The laser looks and sounds like the destroyer's electric beam, as it fires the destroyer's
+-- attack. The beam is only a picture: control.lua applies the damage, so its own action is removed.
+local laser_beam = table.deepcopy(data.raw["beam"]["electric-beam"])
 laser_beam.name = "gizmo-laser-beam"
 laser_beam.action = nil
 

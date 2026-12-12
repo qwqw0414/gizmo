@@ -70,6 +70,12 @@ local LASER_BASE_DAMAGE = 10
 local LASER_DAMAGE_TYPE = "electric"
 local LASER_BEAM = "gizmo-laser-beam"
 local LASER_BEAM_DURATION_TICKS = 20
+-- The destroyer measures its range to the nearest edge of the target's bounding box; the gun
+-- turret (no range_mode) to its centre.
+local RANGE_MODE_TO_BOUNDING_BOX = "center-to-bounding-box"
+-- Entity searches go by the target's centre, so they look this much further for a big target whose
+-- edge is in range: the corner of the vanilla spawner's box (half-size 2.2) is 3.11 from centre.
+local TARGET_SEARCH_MARGIN = 3.2
 -- Paid from the fuel for every shot: one coal (4 MJ) is 20 shots, about 7 seconds of steady fire.
 local LASER_SHOT_ENERGY = 200000
 
@@ -772,6 +778,7 @@ local function laser_stats(force)
     }},
     cooldown = attack.cooldown / (1 + force.get_gun_speed_modifier(category)),
     range = attack.range,
+    range_mode = attack.range_mode,
   }
 end
 
@@ -816,10 +823,20 @@ local function orientation_toward(drone, target)
   return orientation_of(to.x - from.x, to.y - from.y)
 end
 
-local function is_in_range(drone, target, range)
-  if not (target and target.valid) then return false end
-  local from, to = drone.position, target.position
-  return (to.x - from.x) ^ 2 + (to.y - from.y) ^ 2 <= range * range
+-- Whether the weapon (shot_stats or laser_stats, or nil for none) reaches the target, measured as
+-- its range_mode says.
+local function is_in_attack_range(drone, target, weapon)
+  if not (weapon and target and target.valid) then return false end
+  local from = drone.position
+  local dx, dy
+  if weapon.range_mode == RANGE_MODE_TO_BOUNDING_BOX then
+    local box = target.bounding_box
+    dx = math.max(box.left_top.x - from.x, 0, from.x - box.right_bottom.x)
+    dy = math.max(box.left_top.y - from.y, 0, from.y - box.right_bottom.y)
+  else
+    dx, dy = target.position.x - from.x, target.position.y - from.y
+  end
+  return dx * dx + dy * dy <= weapon.range * weapon.range
 end
 
 -- Position in the priority list (lower is preferred); unlisted targets come after every slot.
@@ -830,16 +847,20 @@ local function target_rank(pet, target)
   return UNLISTED_RANK
 end
 
-local function is_valid_target(pet, drone, target, range)
-  if not is_in_range(drone, target, range) then return false end
+-- In reach of either weapon and not ruled out by the priority list.
+local function is_valid_target(pet, drone, target, gun, laser)
+  if not (is_in_attack_range(drone, target, gun) or is_in_attack_range(drone, target, laser)) then
+    return false
+  end
   return not (pet.ignore_unlisted and target_rank(pet, target) == UNLISTED_RANK)
 end
 
-local function nearest_enemy_named(drone, force, range, name)
+local function nearest_enemy_named(drone, force, range, name, is_in_reach)
   local position = drone.position
   local nearest, nearest_distance_sq = nil, math.huge
   for _, candidate in pairs(drone.surface.find_entities_filtered{position = position, radius = range, name = name}) do
-    if candidate.is_entity_with_health and force.is_enemy(candidate.force) then
+    local is_enemy = candidate.is_entity_with_health and force.is_enemy(candidate.force)
+    if is_enemy and is_in_reach(candidate) then
       local distance_sq = (candidate.position.x - position.x) ^ 2 + (candidate.position.y - position.y) ^ 2
       if distance_sq < nearest_distance_sq then
         nearest, nearest_distance_sq = candidate, distance_sq
@@ -852,24 +873,29 @@ end
 -- Gun turret priority rules: the nearest enemy of the first listed kind in range wins; with none
 -- in range, the nearest enemy of any kind, unless unlisted targets are ignored.
 -- Returns the target and its rank, or nil.
-local function find_target(pet, drone, force, range)
+local function find_target(pet, drone, force, gun, laser)
+  local range = math.max(laser and laser.range or 0, gun and gun.range or 0) + TARGET_SEARCH_MARGIN
+  local function is_in_reach(target)
+    return is_in_attack_range(drone, target, gun) or is_in_attack_range(drone, target, laser)
+  end
   for index = 1, PRIORITY_SLOT_COUNT do
     local name = pet.priority_targets[index]
-    local target = name and nearest_enemy_named(drone, force, range, name)
+    local target = name and nearest_enemy_named(drone, force, range, name, is_in_reach)
     if target then return target, index end
   end
   if pet.ignore_unlisted then return nil end
   local target = drone.surface.find_nearest_enemy{position = drone.position, max_distance = range, force = force}
-  if target and target.is_entity_with_health then return target, UNLISTED_RANK end
-  return nil
+  if not (target and target.is_entity_with_health and is_in_reach(target)) then return nil end
+  return target, UNLISTED_RANK
 end
 
 -- Keeps the current target unless a higher-priority one is in range, so the drone does not swing
 -- between equally good enemies.
-local function pick_target(pet, drone, force, range)
-  local best, best_rank = find_target(pet, drone, force, range)
+local function pick_target(pet, drone, force, gun, laser)
+  local best, best_rank = find_target(pet, drone, force, gun, laser)
   local current = pet.target
-  if is_valid_target(pet, drone, current, range) and target_rank(pet, current) <= (best_rank or UNLISTED_RANK) then
+  if is_valid_target(pet, drone, current, gun, laser)
+    and target_rank(pet, current) <= (best_rank or UNLISTED_RANK) then
     return current
   end
   return best
@@ -902,10 +928,9 @@ local function try_attack(player, pet, tick)
     pet.target = nil
     return
   end
-  local range = math.max(laser and laser.range or 0, gun and gun.range or 0)
-  if tick >= pet.next_search_tick or not is_valid_target(pet, drone, pet.target, range) then
+  if tick >= pet.next_search_tick or not is_valid_target(pet, drone, pet.target, gun, laser) then
     pet.next_search_tick = tick + RETARGET_DELAY_TICKS
-    pet.target = pick_target(pet, drone, player.force, range)
+    pet.target = pick_target(pet, drone, player.force, gun, laser)
   end
   local target = pet.target
   if not target then return end
@@ -913,13 +938,13 @@ local function try_attack(player, pet, tick)
 
   -- Speed modules shorten both weapons' cooldowns on top of the force's shooting speed research.
   local speed_multiplier = 1 + module_effects(pet).speed
-  if gun and tick >= pet.next_shot_tick and is_in_range(drone, target, gun.range) then
+  if gun and tick >= pet.next_shot_tick and is_in_attack_range(drone, target, gun) then
     fire_gun(drone, character, target, gun.damages)
     ammo.drain_ammo(1)
     pet.next_shot_tick = next_ready_tick(pet.next_shot_tick, tick, gun.cooldown / speed_multiplier)
   end
   -- The gun may have just killed the target.
-  if laser and tick >= pet.next_laser_tick and is_in_range(drone, target, laser.range)
+  if laser and tick >= pet.next_laser_tick and is_in_attack_range(drone, target, laser)
     and try_spend_energy(pet, energy_cost(pet, LASER_SHOT_ENERGY)) then
     fire_laser(drone, character, target, laser.damages)
     pet.next_laser_tick = next_ready_tick(pet.next_laser_tick, tick, laser.cooldown / speed_multiplier)
