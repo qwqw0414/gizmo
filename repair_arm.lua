@@ -27,7 +27,8 @@ local repair_tool_names
 
 --- Hands the module what it needs from control.lua.
 -- @param dependencies table: has_upgrade, is_switched_on, is_powered, is_facing, try_spend_energy,
---   energy_cost, module_effects and fire_beam(drone, position, beam_name).
+--   energy_cost, module_effects, fire_beam(drone, position, beam_name) and on_action(pet, tick),
+--   which shows the drone's work effect.
 function repair_arm.setup(dependencies)
   deps = dependencies
 end
@@ -111,6 +112,7 @@ function repair_arm.update(player, pet, tick)
   pack.drain_durability(heal)
   deps.fire_beam(drone, target.position, BEAM)
   drone.surface.create_entity{name = SPARKS, position = target.position}
+  deps.on_action(pet, tick)
   -- Speed modules shorten the pause between pulses, as they do between construction jobs.
   pet.next_repair_tick = tick + PULSE_TICKS / (1 + deps.module_effects(pet).speed)
 end

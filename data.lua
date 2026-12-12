@@ -97,14 +97,22 @@ local laser_beam = table.deepcopy(data.raw["beam"]["laser-beam"])
 laser_beam.name = "gizmo-laser-beam"
 laser_beam.action = nil
 
--- Construction beams: the destroyer's electric beam (the silent variant, as jobs repeat quickly),
--- tinted per job kind. Also pictures only.
-local TASK_BEAM_TINTS = {
-  ["gizmo-build-beam"] = {0.4, 0.8, 1},
-  ["gizmo-deconstruct-beam"] = {1, 0.3, 0.3},
-  ["gizmo-upgrade-beam"] = {0.3, 1, 0.4},
-  ["gizmo-repair-beam"] = {1, 0.85, 0.3},
+-- Construction beams, pictures only. The destroyer's electric beam (the silent variant, as jobs
+-- repeat quickly) has a cyan picture, which a tint can only darken, never redden: deconstruction
+-- uses the laser turret's red beam instead, and only upgrades get a tint (green, which cyan shows).
+local TASK_BEAM_SOURCES = {
+  {name = "gizmo-build-beam", base = "electric-beam-no-sound"},
+  {name = "gizmo-repair-beam", base = "electric-beam-no-sound"},
+  {name = "gizmo-upgrade-beam", base = "electric-beam-no-sound", tint = {0.3, 1, 0.4}},
+  -- Base only registers the laser beam with its sound; the copy drops it, as jobs repeat quickly.
+  {name = "gizmo-deconstruct-beam", base = "laser-beam", is_silent = true},
 }
+-- Resource work zaps its area with the tesla turret's beam (Space Age); without it, control.lua
+-- falls back to the build and deconstruct beams.
+if mods["space-age"] then
+  TASK_BEAM_SOURCES[#TASK_BEAM_SOURCES + 1] =
+    {name = "gizmo-resource-beam", base = "chain-tesla-turret-beam-start", is_silent = true}
+end
 
 local function tint_sprites(node, tint)
   if type(node) ~= "table" then return end
@@ -116,11 +124,12 @@ local function tint_sprites(node, tint)
 end
 
 local task_beams = {}
-for name, tint in pairs(TASK_BEAM_TINTS) do
-  local beam = table.deepcopy(data.raw["beam"]["electric-beam-no-sound"])
-  beam.name = name
+for _, source in ipairs(TASK_BEAM_SOURCES) do
+  local beam = table.deepcopy(data.raw["beam"][source.base])
+  beam.name = source.name
   beam.action = nil
-  tint_sprites(beam.graphics_set, tint)
+  if source.is_silent then beam.working_sound = nil end
+  if source.tint then tint_sprites(beam.graphics_set, source.tint) end
   task_beams[#task_beams + 1] = beam
 end
 
@@ -184,6 +193,15 @@ data:extend({
     filename = "__base__/sound/spidertron/spidertron-door-open.ogg", volume = 0.45},
   {type = "sound", name = "gizmo-install", category = "game-effect",
     filename = "__base__/sound/spidertron/spidertron-activate.ogg", volume = 0.6},
+  -- Finished resource work: the blueprint build whoosh for a move, the deconstruction sound for
+  -- a delete.
+  {type = "sound", name = "gizmo-resource-move", category = "game-effect", variations = {
+    {filename = "__core__/sound/build-animated-large-1.ogg", volume = 0.7},
+    {filename = "__core__/sound/build-animated-large-2.ogg", volume = 0.7},
+    {filename = "__core__/sound/build-animated-large-3.ogg", volume = 0.7},
+  }},
+  {type = "sound", name = "gizmo-resource-delete", category = "game-effect",
+    filename = "__core__/sound/deconstruct-large.ogg", volume = 0.7},
   laser_beam,
   empty_slot_sprite("gizmo-empty-fuel-slot", "empty-fuel-slot"),
   empty_slot_sprite("gizmo-empty-ammo-slot", "empty-ammo-slot"),
@@ -204,9 +222,9 @@ data:extend({
   },
 })
 
--- Shown briefly around the drone when an add-on is installed: the swirl and glowing motes the
--- player gets from eating jellynut and yumako on Gleba. They are Space Age graphics, so without
--- it there is no effect.
+-- Shown briefly around the drone: the glow the player gets from eating yumako on Gleba when a
+-- retrofit is installed, the jellynut swirl when the drone gets work done. They are Space Age
+-- graphics, so without it there is no effect.
 local ADDON_FX_FRAME_COUNT = 50
 local function buff_animation(name, file, is_glow)
   local animation = util.sprite_load("__space-age__/graphics/sticker/" .. file, {
@@ -222,9 +240,10 @@ local function buff_animation(name, file, is_glow)
 end
 if mods["space-age"] then
   data:extend({
-    buff_animation("gizmo-addon-whirl-back", "jellynut-speed/whirl_back", false),
-    buff_animation("gizmo-addon-whirl-front", "jellynut-speed/whirl_front", false),
-    buff_animation("gizmo-addon-motes", "yumako-regen/regen-front", true),
+    buff_animation("gizmo-fx-jellynut-back", "jellynut-speed/whirl_back", false),
+    buff_animation("gizmo-fx-jellynut-front", "jellynut-speed/whirl_front", false),
+    buff_animation("gizmo-fx-yumako-back", "yumako-regen/regen", true),
+    buff_animation("gizmo-fx-yumako-front", "yumako-regen/regen-front", true),
   })
 end
 data:extend({

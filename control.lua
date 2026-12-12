@@ -42,6 +42,8 @@ local JET = {
   TOP_Y = -0.6,
   HEIGHT = 216 * 0.14 / 32,
   RENDER_LAYER = "object",
+  -- Smaller size changes are not written to the flame (they would not show).
+  SCALE_EPSILON = 0.01,
 }
 JET.SCALE_GAIN = (1 - JET.MIN_SCALE) / math.log(1 + JET.SENSITIVITY * JET.FULL_SPEED)
 
@@ -99,24 +101,25 @@ local LASER_SHOT_ENERGY = 40000
 local BUILD_RANGE = 15
 -- One job at a time, two per second.
 local BUILD_INTERVAL_TICKS = 30
+-- While nothing in range needs building, the drone looks again only this often.
+local BUILD_IDLE_INTERVAL_TICKS = 60
 -- Paid from the fuel for every finished job: one coal (4 MJ) is 80 jobs.
 local BUILD_JOB_ENERGY = 50000
 -- Long enough for the beam to be seen at two jobs a second.
 local BUILD_BEAM_DURATION_TICKS = 15
-local TASK_BUILD = "build"
-local TASK_DECONSTRUCT = "deconstruct"
-local TASK_UPGRADE = "upgrade"
+-- Kinds of construction job.
+local TASK = {BUILD = "build", DECONSTRUCT = "deconstruct", UPGRADE = "upgrade"}
 -- Beams tinted in data.lua like the vanilla blueprint, deconstruction and upgrade planners.
 local TASK_BEAMS = {
-  [TASK_BUILD] = "gizmo-build-beam",
-  [TASK_DECONSTRUCT] = "gizmo-deconstruct-beam",
-  [TASK_UPGRADE] = "gizmo-upgrade-beam",
+  [TASK.BUILD] = "gizmo-build-beam",
+  [TASK.DECONSTRUCT] = "gizmo-deconstruct-beam",
+  [TASK.UPGRADE] = "gizmo-upgrade-beam",
 }
 -- Same sounds robots make: deconstructing for removal, building for an upgrade. Building a ghost
 -- gets none here, as it already makes one in game.
 local TASK_SOUND_PREFIX = {
-  [TASK_DECONSTRUCT] = "utility/deconstruct_",
-  [TASK_UPGRADE] = "utility/build_",
+  [TASK.DECONSTRUCT] = "utility/deconstruct_",
+  [TASK.UPGRADE] = "utility/build_",
 }
 -- Sound size by the entity's longer side in tiles: belts small, assemblers medium, bigger large.
 local SMALL_SOUND_MAX_TILES = 1
@@ -170,26 +173,28 @@ local UPGRADE_TEXT = {WIDTH = 240, DESCRIPTION_COLOR = {0.75, 0.75, 0.75}}
 -- Every feature starts locked and is bought once per drone with items from the player's main
 -- inventory (normal quality). module_slots: module slots the upgrade adds. An upgrade that
 -- requires another is that one's next stage and takes its row in the window once it is installed.
-local UPGRADE_GUN = "gun"
-local UPGRADE_LASER = "laser"
-local UPGRADE_BUILD = "build"
-local UPGRADE_MODULES_1 = "modules-1"
-local UPGRADE_MODULES_2 = "modules-2"
-local UPGRADE_RESOURCES = "resources"
-local UPGRADE_LIGHT = "light"
 -- With the reactor installed every energy cost is free: fuel is no longer needed.
-local UPGRADE_REACTOR = "reactor"
+local UPGRADE = {
+  GUN = "gun",
+  LASER = "laser",
+  BUILD = "build",
+  MODULES_1 = "modules-1",
+  MODULES_2 = "modules-2",
+  RESOURCES = "resources",
+  LIGHT = "light",
+  REACTOR = "reactor",
+}
 -- Listed in this order in the window.
 local UPGRADES = {
-  {id = UPGRADE_LIGHT, item = "small-lamp", count = 1},
-  {id = UPGRADE_GUN, item = "gun-turret", count = 1},
-  {id = UPGRADE_LASER, item = "laser-turret", count = 1},
-  {id = UPGRADE_BUILD, item = "electronic-circuit", count = 10},
+  {id = UPGRADE.LIGHT, item = "small-lamp", count = 1},
+  {id = UPGRADE.GUN, item = "gun-turret", count = 1},
+  {id = UPGRADE.LASER, item = "laser-turret", count = 1},
+  {id = UPGRADE.BUILD, item = "electronic-circuit", count = 10},
   {id = repair_arm.UPGRADE, item = "repair-pack", count = 50},
-  {id = UPGRADE_MODULES_1, item = "advanced-circuit", count = 10, module_slots = 2},
-  {id = UPGRADE_MODULES_2, item = "processing-unit", count = 10, module_slots = 2, requires = UPGRADE_MODULES_1},
-  {id = UPGRADE_RESOURCES, item = "processing-unit", count = 50},
-  {id = UPGRADE_REACTOR, item = "fission-reactor-equipment", count = 1},
+  {id = UPGRADE.MODULES_1, item = "advanced-circuit", count = 10, module_slots = 2},
+  {id = UPGRADE.MODULES_2, item = "processing-unit", count = 10, module_slots = 2, requires = UPGRADE.MODULES_1},
+  {id = UPGRADE.RESOURCES, item = "processing-unit", count = 50},
+  {id = UPGRADE.REACTOR, item = "fission-reactor-equipment", count = 1},
 }
 -- Light around the drone, as bright and wide as a small lamp (size 40 tiles, intensity 0.9; the
 -- light_medium sprite is 300 px) and, like a lamp, only once it gets dark.
@@ -199,49 +204,70 @@ local DRONE_LIGHT = {
   INTENSITY = 0.9,
   MINIMUM_DARKNESS = 0.3,
 }
-local UPGRADE_TAG = "gizmo_upgrade"
+-- Tags on the window's elements, telling the event handlers what an element is. SLOT and
+-- SLOT_INDEX mark slot buttons with the inventory they show and their index in it.
+local TAG = {
+  UPGRADE = "gizmo_upgrade",
+  RESOURCE_TOOL = "gizmo_resource_tool",
+  SWITCH = "gizmo_switch",
+  PRIORITY = "gizmo_priority_slot",
+  IGNORE_UNLISTED = "gizmo_ignore_unlisted",
+  SLOT = "gizmo_slot",
+  SLOT_INDEX = "gizmo_slot_index",
+}
 -- Resource move / delete (resource_tools.lua). The window's buttons hand out the tools.
-local RESOURCE_TOOL_TAG = "gizmo_resource_tool"
--- The tool buttons are icons only (a hand to move, the trash can to delete), so their tooltips
--- carry the name as well as the description.
+-- The tool buttons are icons only (the recycle sign to move, the trash can to delete), so their
+-- tooltips carry the name as well as the description.
 local RESOURCE_TOOL_BUTTONS = {
-  {tool = resource_tools.MOVE_TOOL, sprite = "utility/hand_black", style = "tool_button",
+  {tool = resource_tools.MOVE_TOOL, sprite = "virtual-signal/signal-recycle", style = "tool_button",
     tooltip = {"", "[font=default-bold]", {"gizmo-gui.resource-move"}, "[/font]\n", {"gizmo-gui.resource-move-description"}}},
   {tool = resource_tools.DELETE_TOOL, sprite = "utility/trash", style = "tool_button_red",
     tooltip = {"", "[font=default-bold]", {"gizmo-gui.resource-delete"}, "[/font]\n", {"gizmo-gui.resource-delete-description"}}},
 }
 -- Fuel per resource tile moved or deleted: one coal (4 MJ) covers 400 tiles.
 local RESOURCE_TILE_ENERGY = 10000
--- Reaction to an installed add-on: the Gleba fruit buff visuals (data.lua, Space Age only) around
--- the drone's body, faded in and out. The whirl's back half goes behind the body, the rest in front.
--- FRAMES_PER_TICK (render speed 1 x prototype speed 0.5) starts the animations at their first frame.
+-- Reaction to finished resource work: the drone spins once on the spot over SPIN_TICKS, zaps the
+-- middle of the work for BEAM_TICKS with the tesla beam (fallback_beam without Space Age), shows its
+-- work effect (ADDON_FX) and plays the matching sound (data.lua).
+local RESOURCE_REACTION = {
+  SPIN_TICKS = 30,
+  BEAM_TICKS = 30,
+  BEAM = "gizmo-resource-beam",
+  [resource_tools.MOVE_TOOL] = {sound = "gizmo-resource-move", fallback_beam = "gizmo-build-beam"},
+  [resource_tools.DELETE_TOOL] = {sound = "gizmo-resource-delete", fallback_beam = "gizmo-deconstruct-beam"},
+}
+-- Effects around the drone's body, faded in and out: the Gleba fruit buff visuals (data.lua, Space
+-- Age only). INSTALL (yumako glow) greets an installed retrofit, ACTION (jellynut swirl) shows the
+-- drone getting work done. Each has a half behind the body and one in front. FRAMES_PER_TICK
+-- (render speed 1 x prototype speed 0.5) starts the animations at their first frame.
 local ADDON_FX = {
   TICKS = 90,
   FADE_IN_TICKS = 10,
   FADE_OUT_TICKS = 30,
   FRAMES_PER_TICK = 0.5,
   OFFSET = {0, -0.9},
+  INSTALL = "install",
+  ACTION = "action",
   LAYERS = {
-    {animation = "gizmo-addon-whirl-back", render_layer = "smoke", scale = 0.7},
-    {animation = "gizmo-addon-whirl-front", render_layer = "air-entity-info-icon", scale = 0.7},
-    {animation = "gizmo-addon-motes", render_layer = "air-entity-info-icon", scale = 0.8},
+    install = {
+      {animation = "gizmo-fx-yumako-back", render_layer = "smoke", scale = 0.8},
+      {animation = "gizmo-fx-yumako-front", render_layer = "air-entity-info-icon", scale = 0.8},
+    },
+    action = {
+      {animation = "gizmo-fx-jellynut-back", render_layer = "smoke", scale = 0.7},
+      {animation = "gizmo-fx-jellynut-front", render_layer = "air-entity-info-icon", scale = 0.7},
+    },
   },
 }
 -- On/off switches in the window's status row. Switching the drone off stops everything it does,
 -- fuel burning included, while it keeps following; attack (gun and laser) and auto construction
 -- can also be switched off on their own.
-local SWITCH_DRONE = "drone"
-local SWITCH_ATTACK = "attack"
-local SWITCH_BUILD = "build"
-local SWITCH_LIGHT = "light"
-local SWITCHES = {SWITCH_DRONE, SWITCH_ATTACK, SWITCH_BUILD, repair_arm.SWITCH, SWITCH_LIGHT}
+local SWITCH = {DRONE = "drone", ATTACK = "attack", BUILD = "build", LIGHT = "light"}
+local SWITCHES = {SWITCH.DRONE, SWITCH.ATTACK, SWITCH.BUILD, repair_arm.SWITCH, SWITCH.LIGHT}
 -- Switches in their own row of the support section.
-local SUPPORT_SWITCHES = {SWITCH_BUILD, repair_arm.SWITCH, SWITCH_LIGHT}
-local SWITCH_TAG = "gizmo_switch"
+local SUPPORT_SWITCHES = {SWITCH.BUILD, repair_arm.SWITCH, SWITCH.LIGHT}
 -- On/off switches like the constant combinator's: off on the left, on on the right.
 local SWITCH_STATE = {ON = "right", OFF = "left"}
-local PRIORITY_TAG = "gizmo_priority_slot"
-local IGNORE_UNLISTED_TAG = "gizmo_ignore_unlisted"
 -- Same as the game's slot size; vanilla entity windows are 10 slots wide.
 local SLOT_SIZE = 40
 local ENTITY_PANEL_WIDTH = 10 * SLOT_SIZE
@@ -255,13 +281,8 @@ local EMPTY_SLOT_SPRITE_BY_SLOT = {
 -- module slots. Built on first use (prototypes are fixed while the game runs); only shown in GUIs,
 -- so the cache cannot cause desyncs.
 local EMPTY_SLOT_TOOLTIP_BY_SLOT = {}
--- Slot buttons are tagged with the inventory they show and their index in it.
-local SLOT_TAG = "gizmo_slot"
-local SLOT_INDEX_TAG = "gizmo_slot_index"
-local SLOT_FUEL = "fuel"
-local SLOT_AMMO = "ammo"
-local SLOT_MODULE = "module"
-local SLOT_PLAYER = "player"
+-- Kinds of slot in the window: the drone's inventories and the player's.
+local SLOT = {FUEL = "fuel", AMMO = "ammo", MODULE = "module", PLAYER = "player"}
 local PLAYER_INVENTORY_COLUMNS = 10
 local PLAYER_INVENTORY_MAX_HEIGHT = 520
 -- Fuel and ammo are used up while the window is open, so it is redrawn this often.
@@ -477,6 +498,13 @@ local function update_pet(player)
   return true
 end
 
+-- Only connected players are updated, so a player who leaves takes their drone with them; it comes
+-- back when they rejoin.
+script.on_event(defines.events.on_player_left_game, function(event)
+  local pet = storage.pets[event.player_index]
+  if pet then destroy_drone(pet) end
+end)
+
 script.on_event(defines.events.on_player_removed, function(event)
   local pet = storage.pets[event.player_index]
   if not pet then return end
@@ -522,14 +550,14 @@ local function is_drone_module(item)
 end
 
 local ACCEPTS_BY_SLOT = {
-  [SLOT_FUEL] = is_fuel,
-  [SLOT_AMMO] = is_turret_ammo,
-  [SLOT_MODULE] = is_drone_module,
+  [SLOT.FUEL] = is_fuel,
+  [SLOT.AMMO] = is_turret_ammo,
+  [SLOT.MODULE] = is_drone_module,
 }
 local REJECT_MESSAGE_BY_SLOT = {
-  [SLOT_FUEL] = {"gizmo-message.not-fuel"},
-  [SLOT_AMMO] = {"gizmo-message.not-ammo"},
-  [SLOT_MODULE] = {"gizmo-message.not-module"},
+  [SLOT.FUEL] = {"gizmo-message.not-fuel"},
+  [SLOT.AMMO] = {"gizmo-message.not-ammo"},
+  [SLOT.MODULE] = {"gizmo-message.not-module"},
 }
 
 local function has_upgrade(pet, id)
@@ -547,15 +575,19 @@ end
 -- Whether a drone slot takes items. Locked slots can still be emptied, so nothing put in before
 -- (or by an older version) gets stuck.
 local function is_slot_unlocked(pet, kind, index)
-  if kind == SLOT_AMMO then return has_upgrade(pet, UPGRADE_GUN) end
-  if kind == SLOT_MODULE then return index <= unlocked_module_slots(pet) end
+  if kind == SLOT.AMMO then return has_upgrade(pet, UPGRADE.GUN) end
+  if kind == SLOT.MODULE then return index <= unlocked_module_slots(pet) end
   return true
 end
 
 -- Effects of the installed modules at their quality, as the module tooltips state them.
 -- Modules left in locked slots do nothing.
 -- speed is the added fraction (0.5 = +50%); consumption_multiplier scales every fuel cost.
+-- module_effects is asked for several times a tick (fuel costs, turning, cooldowns), so the result
+-- is kept on the pet for the rest of the tick. It lives in storage, so every peer sees the same
+-- value; forget_module_effects drops it when modules or module slots change.
 local function module_effects(pet)
+  if pet.module_effects_tick == game.tick then return pet.module_effects end
   local speed, consumption = 0, 0
   local inventory = pet.module_inventory
   for index = 1, unlocked_module_slots(pet) do
@@ -566,10 +598,16 @@ local function module_effects(pet)
       consumption = consumption + (effects.consumption or 0)
     end
   end
-  return {
+  local effects = {
     speed = speed,
     consumption_multiplier = math.max(MIN_CONSUMPTION_MULTIPLIER, 1 + consumption),
   }
+  pet.module_effects, pet.module_effects_tick = effects, game.tick
+  return effects
+end
+
+local function forget_module_effects(pet)
+  pet.module_effects_tick = nil
 end
 
 -- What an action that normally takes `base_energy` costs with the installed modules.
@@ -592,7 +630,7 @@ end
 -- Pays `amount` joules, loading fuel items as needed. Pays nothing and returns false when the
 -- fuel left cannot cover it.
 local function try_spend_energy(pet, amount)
-  if has_upgrade(pet, UPGRADE_REACTOR) then return true end
+  if has_upgrade(pet, UPGRADE.REACTOR) then return true end
   while pet.fuel_energy < amount do
     if not load_fuel(pet) then return false end
   end
@@ -602,19 +640,19 @@ end
 
 -- Discharged drones still follow their owner but cannot attack or build.
 local function is_powered(pet)
-  return pet.fuel_energy > 0 or has_upgrade(pet, UPGRADE_REACTOR)
+  return pet.fuel_energy > 0 or has_upgrade(pet, UPGRADE.REACTOR)
 end
 
 -- Whether a feature runs: its own switch and the drone's main switch are both on.
 local function is_switched_on(pet, switch)
-  return pet.switches[SWITCH_DRONE] and pet.switches[switch]
+  return pet.switches[SWITCH.DRONE] and pet.switches[switch]
 end
 
 -- Keeps the light on while it is installed, switched on and powered. The light is attached to the
 -- drone, so it goes away with it.
 local function update_light(pet)
   local drone = pet.entity
-  local is_wanted = has_upgrade(pet, UPGRADE_LIGHT) and is_switched_on(pet, SWITCH_LIGHT) and is_powered(pet)
+  local is_wanted = has_upgrade(pet, UPGRADE.LIGHT) and is_switched_on(pet, SWITCH.LIGHT) and is_powered(pet)
     and drone and drone.valid
   local has_light = pet.light and pet.light.valid
   if is_wanted and not has_light then
@@ -642,7 +680,7 @@ end
 local function update_jet(pet)
   local speed = pet.step_length or 0
   local drone = pet.entity
-  if speed < JET.MIN_SPEED or not (pet.switches[SWITCH_DRONE] and is_powered(pet)) or not (drone and drone.valid) then
+  if speed < JET.MIN_SPEED or not (pet.switches[SWITCH.DRONE] and is_powered(pet)) or not (drone and drone.valid) then
     remove_jet(pet)
     return
   end
@@ -650,17 +688,22 @@ local function update_jet(pet)
   local target = {entity = drone, offset = {0, JET.TOP_Y + JET.HEIGHT * scale / 2}}
   local jet = pet.jet
   if not (jet and jet.valid) then
-    jet = rendering.draw_animation{
+    pet.jet = rendering.draw_animation{
       animation = JET.ANIMATION,
       target = target,
       surface = drone.surface,
       render_layer = JET.RENDER_LAYER,
+      x_scale = scale,
+      y_scale = scale,
     }
-    pet.jet = jet
+    pet.jet_scale = scale
+    return
   end
+  if math.abs(scale - pet.jet_scale) < JET.SCALE_EPSILON then return end
   jet.target = target
   jet.x_scale = scale
   jet.y_scale = scale
+  pet.jet_scale = scale
 end
 
 local function remove_addon_effect(pet)
@@ -671,12 +714,20 @@ local function remove_addon_effect(pet)
 end
 
 -- Starts the add-on reaction around the drone; update_addon_effect fades it in and out.
-local function start_addon_effect(pet, tick)
+-- Starts the effect of this kind (ADDON_FX.INSTALL or ACTION). Work done while the work effect
+-- shows keeps it going at full strength instead of restarting it, and work never cuts the install
+-- effect short.
+local function start_addon_effect(pet, tick, kind)
   local drone = pet.entity
   if not (drone and drone.valid and script.active_mods["space-age"]) then return end
+  if pet.addon_fx_objects and kind == ADDON_FX.ACTION then
+    if pet.addon_fx_kind == ADDON_FX.INSTALL then return end
+    pet.addon_fx_start_tick = tick - ADDON_FX.FADE_IN_TICKS
+    return
+  end
   remove_addon_effect(pet)
   local objects = {}
-  for _, layer in ipairs(ADDON_FX.LAYERS) do
+  for _, layer in ipairs(ADDON_FX.LAYERS[kind]) do
     objects[#objects + 1] = rendering.draw_animation{
       animation = layer.animation,
       target = {entity = drone, offset = ADDON_FX.OFFSET},
@@ -690,6 +741,7 @@ local function start_addon_effect(pet, tick)
   end
   pet.addon_fx_objects = objects
   pet.addon_fx_start_tick = tick
+  pet.addon_fx_kind = kind
 end
 
 -- Opacity rises over the first ticks, holds, then falls to nothing (premultiplied tint).
@@ -873,14 +925,14 @@ end
 local function try_attack(player, pet, tick)
   local drone = pet.entity
   local character = player.character
-  if not (is_switched_on(pet, SWITCH_ATTACK) and is_powered(pet) and drone and drone.valid and character) then
+  if not (is_switched_on(pet, SWITCH.ATTACK) and is_powered(pet) and drone and drone.valid and character) then
     pet.target = nil
     return
   end
 
-  local ammo = has_upgrade(pet, UPGRADE_GUN) and first_stack(pet.ammo_inventory)
+  local ammo = has_upgrade(pet, UPGRADE.GUN) and first_stack(pet.ammo_inventory)
   local gun = ammo and shot_stats(player.force, ammo.prototype)
-  local laser = has_upgrade(pet, UPGRADE_LASER) and laser_stats(player.force)
+  local laser = has_upgrade(pet, UPGRADE.LASER) and laser_stats(player.force)
   if not (gun or laser) then
     pet.target = nil
     return
@@ -999,21 +1051,21 @@ end
 -- does not keep turning toward jobs it would have to skip. A job can still fail after this
 -- (blocked spot, full inventory) and is then skipped.
 local HAS_ITEMS_BY_TASK = {
-  [TASK_BUILD] = function(inventory, ghost)
+  [TASK.BUILD] = function(inventory, ghost)
     return find_placeable_item(inventory, ghost.ghost_prototype, ghost.quality.name, 1) ~= nil
   end,
-  [TASK_DECONSTRUCT] = function(inventory, entity)
+  [TASK.DECONSTRUCT] = function(inventory, entity)
     return entity.type ~= CLIFF_TYPE or carried_cliff_explosive(inventory, entity) ~= nil
   end,
-  [TASK_UPGRADE] = function(inventory, entity)
+  [TASK.UPGRADE] = function(inventory, entity)
     return carried_upgrade_item(inventory, entity) ~= nil
   end,
 }
 
 local PERFORM_BY_TASK = {
-  [TASK_BUILD] = try_build,
-  [TASK_DECONSTRUCT] = try_deconstruct,
-  [TASK_UPGRADE] = try_upgrade,
+  [TASK.BUILD] = try_build,
+  [TASK.DECONSTRUCT] = try_deconstruct,
+  [TASK.UPGRADE] = try_upgrade,
 }
 
 -- Ghosts, deconstruction marks and upgrade marks in range, nearest first. Jobs a construction
@@ -1030,15 +1082,15 @@ local function find_tasks(character, force)
     end
   end
 
-  add_tasks(TASK_BUILD,
+  add_tasks(TASK.BUILD,
     surface.find_entities_filtered{type = {"entity-ghost", "tile-ghost"}, position = center, radius = BUILD_RANGE,
       force = force},
     function(entity) return entity.is_registered_for_construction() end)
   -- No force filter: trees and rocks are neutral but are marked by the player's force.
-  add_tasks(TASK_DECONSTRUCT,
+  add_tasks(TASK.DECONSTRUCT,
     surface.find_entities_filtered{to_be_deconstructed = true, position = center, radius = BUILD_RANGE},
     function(entity) return entity.is_registered_for_deconstruction(force) end)
-  add_tasks(TASK_UPGRADE,
+  add_tasks(TASK.UPGRADE,
     surface.find_entities_filtered{to_be_upgraded = true, position = center, radius = BUILD_RANGE, force = force},
     function(entity) return entity.is_registered_for_upgrade() end)
 
@@ -1047,14 +1099,15 @@ local function find_tasks(character, force)
 end
 
 -- Aimed at the job's position, not the entity: deconstructed or revived entities are gone.
-local function fire_task_beam(drone, position, beam_name)
+-- duration (ticks) defaults to BUILD_BEAM_DURATION_TICKS.
+local function fire_task_beam(drone, position, beam_name, duration)
   drone.surface.create_entity{
     name = beam_name,
     position = drone.position,
     source = drone,
     source_offset = DRONE_SPRITE_OFFSET,
     target_position = position,
-    duration = BUILD_BEAM_DURATION_TICKS,
+    duration = duration or BUILD_BEAM_DURATION_TICKS,
   }
 end
 
@@ -1108,7 +1161,7 @@ local function try_auto_build(player, pet, tick)
   local drone = pet.entity
   local character = player.character
   local inventory = character and character.get_main_inventory()
-  if not (has_upgrade(pet, UPGRADE_BUILD) and is_switched_on(pet, SWITCH_BUILD) and is_powered(pet)
+  if not (has_upgrade(pet, UPGRADE.BUILD) and is_switched_on(pet, SWITCH.BUILD) and is_powered(pet)
     and drone and drone.valid and inventory) then
     clear_job(pet)
     return
@@ -1117,7 +1170,7 @@ local function try_auto_build(player, pet, tick)
   local task, key = pick_job(pet, find_tasks(character, player.force), inventory)
   if not task then
     clear_job(pet)
-    pet.next_build_tick = tick + BUILD_INTERVAL_TICKS
+    pet.next_build_tick = tick + BUILD_IDLE_INTERVAL_TICKS
     return
   end
   local entity = task.entity
@@ -1136,6 +1189,7 @@ local function try_auto_build(player, pet, tick)
     return
   end
   fire_task_beam(drone, position, TASK_BEAMS[task.kind])
+  start_addon_effect(pet, tick, ADDON_FX.ACTION)
   play_task_sound(drone.surface, position, task.kind, prototype)
   -- Speed modules shorten the pause between jobs.
   pet.next_build_tick = next_ready_tick(pet.next_build_tick, tick, BUILD_INTERVAL_TICKS / (1 + module_effects(pet).speed))
@@ -1144,9 +1198,23 @@ end
 -- Turns the body at a limited speed toward the target while fighting, otherwise toward the
 -- current job or the direction of travel. Speed modules turn it faster too, so aiming does not
 -- hold back the quicker attacks and jobs.
+local function show_facing(drone, facing)
+  local variation = variation_of(facing)
+  if drone.graphics_variation ~= variation then
+    drone.graphics_variation = variation
+  end
+end
+
 local function turn_drone(pet)
   local drone = pet.entity
   if not (drone and drone.valid) then return end
+  -- A reaction spin overrides turning: a full turn at an even pace.
+  if (pet.spin_ticks_left or 0) > 0 then
+    pet.spin_ticks_left = pet.spin_ticks_left - 1
+    pet.facing = (pet.facing + 1 / RESOURCE_REACTION.SPIN_TICKS) % 1
+    show_facing(drone, pet.facing)
+    return
+  end
   local wanted = pet.heading
   if pet.target and pet.target.valid then
     wanted = orientation_toward(drone, pet.target)
@@ -1159,10 +1227,7 @@ local function turn_drone(pet)
   local max_turn = TURN_SPEED * (1 + module_effects(pet).speed)
   pet.facing = (pet.facing + math.max(-max_turn, math.min(max_turn, turn))) % 1
 
-  local variation = variation_of(pet.facing)
-  if drone.graphics_variation ~= variation then
-    drone.graphics_variation = variation
-  end
+  show_facing(drone, pet.facing)
 end
 
 local function warn(player, message)
@@ -1173,8 +1238,8 @@ end
 -- The drone does the work, so it needs the add-on and the fuel for every tile.
 local function try_pay_resource_work(player, tile_count)
   local pet = storage.pets[player.index]
-  if not (pet and has_upgrade(pet, UPGRADE_RESOURCES)) then return false end
-  if not pet.switches[SWITCH_DRONE] then
+  if not (pet and has_upgrade(pet, UPGRADE.RESOURCES)) then return false end
+  if not pet.switches[SWITCH.DRONE] then
     warn(player, {"gizmo-message.drone-off"})
     return false
   end
@@ -1185,13 +1250,25 @@ end
 
 -- Puts a tool in the player's hand and closes the window to free the view.
 local function give_resource_tool(player, pet, tool)
-  if not has_upgrade(pet, UPGRADE_RESOURCES) then return end
+  if not has_upgrade(pet, UPGRADE.RESOURCES) then return end
   if not resource_tools.give_tool(player, tool) then return end
   local window = player.gui.screen[UI.WINDOW]
   if window then window.destroy() end
 end
 
-resource_tools.setup{warn = warn, try_pay = try_pay_resource_work}
+local function react_to_resource_work(player, tool, position)
+  local pet = storage.pets[player.index]
+  local drone = pet and pet.entity
+  if not (drone and drone.valid) then return end
+  local reaction = RESOURCE_REACTION[tool]
+  local beam = script.active_mods["space-age"] and RESOURCE_REACTION.BEAM or reaction.fallback_beam
+  pet.spin_ticks_left = RESOURCE_REACTION.SPIN_TICKS
+  fire_task_beam(drone, position, beam, RESOURCE_REACTION.BEAM_TICKS)
+  start_addon_effect(pet, game.tick, ADDON_FX.ACTION)
+  drone.surface.play_sound{path = reaction.sound, position = drone.position}
+end
+
+resource_tools.setup{warn = warn, try_pay = try_pay_resource_work, on_done = react_to_resource_work}
 repair_arm.setup{
   has_upgrade = has_upgrade,
   is_switched_on = is_switched_on,
@@ -1201,12 +1278,13 @@ repair_arm.setup{
   energy_cost = energy_cost,
   module_effects = module_effects,
   fire_beam = fire_task_beam,
+  on_action = function(pet, tick) start_addon_effect(pet, tick, ADDON_FX.ACTION) end,
 }
 
 local function inventory_for_slot(player, pet, kind)
-  if kind == SLOT_FUEL then return pet.fuel_inventory end
-  if kind == SLOT_AMMO then return pet.ammo_inventory end
-  if kind == SLOT_MODULE then return pet.module_inventory end
+  if kind == SLOT.FUEL then return pet.fuel_inventory end
+  if kind == SLOT.AMMO then return pet.ammo_inventory end
+  if kind == SLOT.MODULE then return pet.module_inventory end
   return player.get_main_inventory()
 end
 
@@ -1245,19 +1323,36 @@ end
 
 -- Rebuilds the buttons only when the inventory size changed (e.g. inventory research).
 -- pet is given for drone slots, which can be locked.
-local function sync_slots(slot_table, inventory, kind, pet)
+-- What the window's slots and retrofit rows showed last, so a refresh rewrites only what changed.
+-- Kept with the pet (saved like the window itself) and started afresh with every new window.
+local function new_window_cache()
+  return {upgrades = {}, [SLOT.FUEL] = {}, [SLOT.MODULE] = {}, [SLOT.AMMO] = {}, [SLOT.PLAYER] = {}}
+end
+
+-- Shown is what each button showed last (see new_window_cache): only changed slots are rewritten.
+local function sync_slots(slot_table, inventory, kind, shown, pet)
   if #slot_table.children ~= #inventory then
+    for index in pairs(shown) do shown[index] = nil end
     slot_table.clear()
     for index = 1, #inventory do
       slot_table.add{
         type = "sprite-button",
         style = "inventory_slot",
-        tags = {[SLOT_TAG] = kind, [SLOT_INDEX_TAG] = index},
+        tags = {[TAG.SLOT] = kind, [TAG.SLOT_INDEX] = index},
       }
     end
   end
   for index, button in pairs(slot_table.children) do
-    show_stack(button, inventory[index], kind, not pet or is_slot_unlocked(pet, kind, index))
+    local stack = inventory[index]
+    local is_unlocked = not pet or is_slot_unlocked(pet, kind, index)
+    local signature = tostring(is_unlocked)
+    if stack.valid_for_read then
+      signature = signature .. "|" .. stack.name .. "|" .. stack.quality.name .. "|" .. stack.count
+    end
+    if shown[index] ~= signature then
+      shown[index] = signature
+      show_stack(button, stack, kind, is_unlocked)
+    end
   end
 end
 
@@ -1312,28 +1407,34 @@ local function add_upgrades(parent)
 end
 
 -- Installing a stage turns its row into the next stage; the last one shows as installed.
-local function update_upgrades(upgrade_table, pet, player_inventory)
+-- Fills in one row, unless it already shows this stage, install state and owned count.
+local function show_upgrade_row(upgrade_table, upgrade, pet, player_inventory, shown)
+  local stage = current_stage(pet, upgrade)
+  local is_installed = has_upgrade(pet, stage.id)
+  local owned = player_inventory.get_item_count(stage.item)
+  local signature = stage.id .. "|" .. tostring(is_installed) .. "|" .. owned
+  if shown[upgrade.id] == signature then return end
+  shown[upgrade.id] = signature
+  -- Installed rows grey their cost and drop its count; a cost the player cannot pay is red.
+  local cost = upgrade_table[row_element_name(upgrade, "cost")]
+  cost.sprite = "item/" .. stage.item
+  cost.number = not is_installed and stage.count or nil
+  cost.enabled = not is_installed
+  cost.style = (is_installed or owned >= stage.count) and "slot_button" or "red_slot_button"
+  cost.elem_tooltip = {type = "item", name = stage.item}
+  local text = upgrade_table[row_element_name(upgrade, "name")]
+  text.title.caption = {"gizmo-upgrade." .. stage.id}
+  text.description.caption = {"gizmo-upgrade." .. stage.id .. "-description"}
+  local button = upgrade_table[row_element_name(upgrade, "install")]
+  button.caption = is_installed and {"gizmo-gui.installed"} or {"gizmo-gui.install"}
+  button.enabled = not is_installed
+  button.tooltip = not is_installed and {"gizmo-gui.install-cost", owned, stage.count} or ""
+  button.tags = {[TAG.UPGRADE] = stage.id}
+end
+
+local function update_upgrades(upgrade_table, pet, player_inventory, shown)
   for _, upgrade in ipairs(UPGRADES) do
-    if not upgrade.requires then
-      local stage = current_stage(pet, upgrade)
-      local is_installed = has_upgrade(pet, stage.id)
-      local owned = player_inventory.get_item_count(stage.item)
-      -- Installed rows grey their cost and drop its count; a cost the player cannot pay is red.
-      local cost = upgrade_table[row_element_name(upgrade, "cost")]
-      cost.sprite = "item/" .. stage.item
-      cost.number = not is_installed and stage.count or nil
-      cost.enabled = not is_installed
-      cost.style = (is_installed or owned >= stage.count) and "slot_button" or "red_slot_button"
-      cost.elem_tooltip = {type = "item", name = stage.item}
-      local text = upgrade_table[row_element_name(upgrade, "name")]
-      text.title.caption = {"gizmo-upgrade." .. stage.id}
-      text.description.caption = {"gizmo-upgrade." .. stage.id .. "-description"}
-      local button = upgrade_table[row_element_name(upgrade, "install")]
-      button.caption = is_installed and {"gizmo-gui.installed"} or {"gizmo-gui.install"}
-      button.enabled = not is_installed
-      button.tooltip = not is_installed and {"gizmo-gui.install-cost", owned, stage.count} or ""
-      button.tags = {[UPGRADE_TAG] = stage.id}
-    end
+    if not upgrade.requires then show_upgrade_row(upgrade_table, upgrade, pet, player_inventory, shown) end
   end
 end
 
@@ -1348,7 +1449,7 @@ local function add_switch(parent, switch)
     name = switch_element_name(switch),
     left_label_caption = {"gui-constant.off"},
     right_label_caption = {"gui-constant.on"},
-    tags = {[SWITCH_TAG] = switch},
+    tags = {[TAG.SWITCH] = switch},
   }
 end
 
@@ -1382,7 +1483,7 @@ end
 -- switches in their own rows of the support section.
 local function find_switch(drone_panel, switch)
   local name = switch_element_name(switch)
-  if switch == SWITCH_DRONE then return drone_panel[UI.STATUS_FLOW][name] end
+  if switch == SWITCH.DRONE then return drone_panel[UI.STATUS_FLOW][name] end
   for _, support_switch in ipairs(SUPPORT_SWITCHES) do
     if switch == support_switch then return section_content(drone_panel, UI.SUPPORT)[switch][name] end
   end
@@ -1402,7 +1503,7 @@ end
 -- Vanilla entity status: grey when switched off, red without fuel, green otherwise. Ammo is
 -- optional now that the laser fights without it.
 local function status_of(pet)
-  if not pet.switches[SWITCH_DRONE] then return "utility/status_inactive", {"gizmo-gui.status-off"} end
+  if not pet.switches[SWITCH.DRONE] then return "utility/status_inactive", {"gizmo-gui.status-off"} end
   if not is_powered(pet) then return "utility/status_not_working", {"gizmo-gui.status-no-fuel"} end
   return "utility/status_working", {"gizmo-gui.status-working"}
 end
@@ -1419,6 +1520,8 @@ local function update_window(player, pet)
   end
 
   local drone_panel = window[UI.BODY][UI.DRONE_PANEL]
+  pet.window_shown = pet.window_shown or new_window_cache()
+  local shown = pet.window_shown
   local status_sprite, status_caption = status_of(pet)
   local status_flow = drone_panel[UI.STATUS_FLOW]
   status_flow[UI.STATUS_IMAGE].sprite = status_sprite
@@ -1431,8 +1534,8 @@ local function update_window(player, pet)
   -- Each slot row and its slot table are named after the slot kind.
   local supply = section_content(drone_panel, UI.SUPPLY_ROW)
   local burning = pet.burning_fuel_value
-  local fuel_bar = supply[SLOT_FUEL][UI.FUEL_BAR]
-  if has_upgrade(pet, UPGRADE_REACTOR) then
+  local fuel_bar = supply[SLOT.FUEL][UI.FUEL_BAR]
+  if has_upgrade(pet, UPGRADE.REACTOR) then
     fuel_bar.value = 1
     fuel_bar.tooltip = {"gizmo-gui.fuel-unlimited"}
   else
@@ -1440,41 +1543,41 @@ local function update_window(player, pet)
     local idle_seconds = idle_fuel_seconds(pet)
     fuel_bar.tooltip = {"gizmo-gui.fuel-remaining", math.floor(idle_seconds / 60), idle_seconds % 60}
   end
-  sync_slots(supply[SLOT_FUEL][SLOT_FUEL], pet.fuel_inventory, SLOT_FUEL, pet)
-  sync_slots(supply[SLOT_MODULE][SLOT_MODULE], pet.module_inventory, SLOT_MODULE, pet)
+  sync_slots(supply[SLOT.FUEL][SLOT.FUEL], pet.fuel_inventory, SLOT.FUEL, shown[SLOT.FUEL], pet)
+  sync_slots(supply[SLOT.MODULE][SLOT.MODULE], pet.module_inventory, SLOT.MODULE, shown[SLOT.MODULE], pet)
 
-  local attack = section_content(drone_panel, SWITCH_ATTACK)
-  sync_slots(attack[SLOT_AMMO][SLOT_AMMO], pet.ammo_inventory, SLOT_AMMO, pet)
+  local attack = section_content(drone_panel, SWITCH.ATTACK)
+  sync_slots(attack[SLOT.AMMO][SLOT.AMMO], pet.ammo_inventory, SLOT.AMMO, shown[SLOT.AMMO], pet)
   local support = section_content(drone_panel, UI.SUPPORT)
 
   -- Every control is always shown; one whose retrofit is not installed yet is greyed out, and so
   -- are the attack and build switches and the resource tools while the whole drone is off.
-  local is_on = pet.switches[SWITCH_DRONE]
-  local has_weapon = has_upgrade(pet, UPGRADE_GUN) or has_upgrade(pet, UPGRADE_LASER)
+  local is_on = pet.switches[SWITCH.DRONE]
+  local has_weapon = has_upgrade(pet, UPGRADE.GUN) or has_upgrade(pet, UPGRADE.LASER)
   local is_installed = {
-    [SWITCH_DRONE] = true,
-    [SWITCH_ATTACK] = has_weapon,
-    [SWITCH_BUILD] = has_upgrade(pet, UPGRADE_BUILD),
+    [SWITCH.DRONE] = true,
+    [SWITCH.ATTACK] = has_weapon,
+    [SWITCH.BUILD] = has_upgrade(pet, UPGRADE.BUILD),
     [repair_arm.SWITCH] = has_upgrade(pet, repair_arm.UPGRADE),
-    [SWITCH_LIGHT] = has_upgrade(pet, UPGRADE_LIGHT),
+    [SWITCH.LIGHT] = has_upgrade(pet, UPGRADE.LIGHT),
   }
   for _, switch in ipairs(SWITCHES) do
     local element = find_switch(drone_panel, switch)
     element.switch_state = pet.switches[switch] and SWITCH_STATE.ON or SWITCH_STATE.OFF
-    element.enabled = is_installed[switch] and (switch == SWITCH_DRONE or is_on)
+    element.enabled = is_installed[switch] and (switch == SWITCH.DRONE or is_on)
   end
   for _, button in pairs(attack[UI.PRIORITY_TABLE].children) do
     button.enabled = has_weapon
   end
   attack[UI.IGNORE_UNLISTED].enabled = has_weapon
   local resources = support[UI.RESOURCE_BUTTONS]
-  local can_use_resource_tools = has_upgrade(pet, UPGRADE_RESOURCES) and is_on
+  local can_use_resource_tools = has_upgrade(pet, UPGRADE.RESOURCES) and is_on
   resources[resource_tools.MOVE_TOOL].enabled = can_use_resource_tools
   resources[resource_tools.DELETE_TOOL].enabled = can_use_resource_tools
-  update_upgrades(window[UI.BODY][UI.UPGRADE_PANEL][UI.UPGRADE_TABLE], pet, player_inventory)
+  update_upgrades(window[UI.BODY][UI.UPGRADE_PANEL][UI.UPGRADE_TABLE], pet, player_inventory, shown.upgrades)
 
   local inventory_scroll = window[UI.BODY][UI.INVENTORY_PANEL][UI.INVENTORY_SCROLL]
-  sync_slots(inventory_scroll[SLOT_PLAYER], player_inventory, SLOT_PLAYER)
+  sync_slots(inventory_scroll[SLOT.PLAYER], player_inventory, SLOT.PLAYER, shown[SLOT.PLAYER])
 end
 
 local function add_slot_table(parent, kind, column_count)
@@ -1518,7 +1621,7 @@ local function open_window(player, pet)
   local inventory_scroll = inventory_panel.add{type = "scroll-pane", name = UI.INVENTORY_SCROLL,
     style = "deep_slots_scroll_pane"}
   inventory_scroll.style.maximal_height = PLAYER_INVENTORY_MAX_HEIGHT
-  add_slot_table(inventory_scroll, SLOT_PLAYER, PLAYER_INVENTORY_COLUMNS)
+  add_slot_table(inventory_scroll, SLOT.PLAYER, PLAYER_INVENTORY_COLUMNS)
 
   -- Middle: the drone itself, like an entity window: the main switch and status, the preview, then
   -- one bordered section per group of related controls, each feature with its own switch.
@@ -1529,7 +1632,7 @@ local function open_window(player, pet)
   status_flow.add{type = "sprite", name = UI.STATUS_IMAGE, style = "status_image"}
   status_flow.add{type = "label", name = UI.STATUS_LABEL}
   status_flow.add{type = "empty-widget"}.style.horizontally_stretchable = true
-  add_switch(status_flow, SWITCH_DRONE)
+  add_switch(status_flow, SWITCH.DRONE)
 
   local preview_frame = drone_panel.add{type = "frame", name = UI.PREVIEW_FRAME, style = "deep_frame_in_shallow_frame"}
   -- At least entity-window wide, and as wide as the widest section so the edges line up.
@@ -1539,15 +1642,15 @@ local function open_window(player, pet)
 
   -- Fuel with the burning bar beside it, as on a car, and the modules.
   local supply = add_section(drone_panel, UI.SUPPLY_ROW, {"gizmo-gui.supply"})
-  local fuel_row = add_supply_row(supply, SLOT_FUEL, FUEL_SLOT_COUNT)
+  local fuel_row = add_supply_row(supply, SLOT.FUEL, FUEL_SLOT_COUNT)
   fuel_row.style.horizontally_stretchable = true
   local fuel_bar = fuel_row.add{type = "progressbar", name = UI.FUEL_BAR, style = "burning_progressbar"}
   fuel_bar.style.horizontally_stretchable = true
-  add_supply_row(supply, SLOT_MODULE, MODULE_SLOT_COUNT)
+  add_supply_row(supply, SLOT.MODULE, MODULE_SLOT_COUNT)
 
   -- Combat: gun and laser, their ammo and what to shoot first.
-  local attack = add_section(drone_panel, SWITCH_ATTACK, {"gizmo-gui.combat"}, SWITCH_ATTACK)
-  add_supply_row(attack, SLOT_AMMO, AMMO_SLOT_COUNT)
+  local attack = add_section(drone_panel, SWITCH.ATTACK, {"gizmo-gui.combat"}, SWITCH.ATTACK)
+  add_supply_row(attack, SLOT.AMMO, AMMO_SLOT_COUNT)
   attack.add{type = "label", caption = {"gui-turret.priority-list"}, tooltip = {"gui-turret.priority-list-description"}}
   local priority_table = attack.add{type = "table", name = UI.PRIORITY_TABLE, column_count = PRIORITY_SLOT_COUNT,
     style = "slot_table"}
@@ -1558,7 +1661,7 @@ local function open_window(player, pet)
       entity = pet.priority_targets[index],
       elem_filters = PRIORITY_TARGET_FILTERS,
       style = "slot_button",
-      tags = {[PRIORITY_TAG] = index},
+      tags = {[TAG.PRIORITY] = index},
     }
   end
   attack.add{
@@ -1567,7 +1670,7 @@ local function open_window(player, pet)
     caption = {"gui-turret.priority-ignore-unlisted"},
     tooltip = {"gui-turret.priority-ignore-unlisted-description"},
     state = pet.ignore_unlisted,
-    tags = {[IGNORE_UNLISTED_TAG] = true},
+    tags = {[TAG.IGNORE_UNLISTED] = true},
   }
 
   -- Support: auto construction and the light with their switches, and the resource tools.
@@ -1587,7 +1690,7 @@ local function open_window(player, pet)
   resources.add{type = "empty-widget"}.style.horizontally_stretchable = true
   for _, button in ipairs(RESOURCE_TOOL_BUTTONS) do
     resources.add{type = "sprite-button", name = button.tool, sprite = button.sprite, style = button.style,
-      tooltip = button.tooltip, tags = {[RESOURCE_TOOL_TAG] = button.tool}}
+      tooltip = button.tooltip, tags = {[TAG.RESOURCE_TOOL] = button.tool}}
   end
 
   -- Right: the retrofits, in their own panel like the character window's crafting side.
@@ -1598,6 +1701,7 @@ local function open_window(player, pet)
   upgrade_panel.add{type = "label", caption = {"gizmo-gui.addons"}, style = "caption_label"}
   add_upgrades(upgrade_panel)
 
+  pet.window_shown = new_window_cache()
   update_window(player, pet)
   -- Registering as the opened GUI lets E / Esc close it like any game window.
   player.opened = window
@@ -1653,7 +1757,7 @@ local function exchange_with_cursor(player, pet, kind, index, slot)
     warn(player, REJECT_MESSAGE_BY_SLOT[kind])
     return
   end
-  if kind == SLOT_MODULE and cursor.valid_for_read then
+  if kind == SLOT.MODULE and cursor.valid_for_read then
     place_module_from_cursor(player, slot)
     return
   end
@@ -1680,7 +1784,7 @@ end
 -- that takes them.
 local function quick_move(player, pet, kind, slot)
   if not slot.valid_for_read then return end
-  if kind ~= SLOT_PLAYER then
+  if kind ~= SLOT.PLAYER then
     local player_inventory = player.get_main_inventory()
     if player_inventory then move_stack(slot, player_inventory) end
     return
@@ -1688,7 +1792,7 @@ local function quick_move(player, pet, kind, slot)
   if is_fuel(slot.prototype) then
     move_stack(slot, pet.fuel_inventory)
   elseif is_turret_ammo(slot.prototype) then
-    if has_upgrade(pet, UPGRADE_GUN) then move_stack(slot, pet.ammo_inventory) end
+    if has_upgrade(pet, UPGRADE.GUN) then move_stack(slot, pet.ammo_inventory) end
   elseif is_drone_module(slot.prototype) then
     insert_modules(slot, pet.module_inventory, unlocked_module_slots(pet))
   end
@@ -1705,7 +1809,8 @@ local function try_buy_upgrade(player, pet, upgrade)
   end
   inventory.remove({name = upgrade.item, count = upgrade.count})
   pet.upgrades[upgrade.id] = true
-  start_addon_effect(pet, game.tick)
+  forget_module_effects(pet)
+  start_addon_effect(pet, game.tick, ADDON_FX.INSTALL)
   local drone = pet.entity
   if drone and drone.valid then drone.surface.play_sound{path = DRONE_SOUND.INSTALL, position = drone.position} end
 end
@@ -1713,15 +1818,16 @@ end
 local function click_slot(player, element, is_shift)
   local pet = storage.pets[player.index]
   if not pet then return end
-  local kind = element.tags[SLOT_TAG]
+  local kind = element.tags[TAG.SLOT]
   local inventory = inventory_for_slot(player, pet, kind)
   if not inventory then return end
-  local slot = inventory[element.tags[SLOT_INDEX_TAG]]
+  local slot = inventory[element.tags[TAG.SLOT_INDEX]]
   if is_shift then
     quick_move(player, pet, kind, slot)
   else
-    exchange_with_cursor(player, pet, kind, element.tags[SLOT_INDEX_TAG], slot)
+    exchange_with_cursor(player, pet, kind, element.tags[TAG.SLOT_INDEX], slot)
   end
+  forget_module_effects(pet)
   update_window(player, pet)
 end
 
@@ -1732,16 +1838,16 @@ script.on_event(defines.events.on_gui_click, function(event)
     player.gui.screen[UI.WINDOW].destroy()
     return
   end
-  if element.tags[SLOT_TAG] then
+  if element.tags[TAG.SLOT] then
     click_slot(player, element, event.shift)
     return
   end
   local pet = storage.pets[player.index]
-  if element.tags[RESOURCE_TOOL_TAG] and pet then
-    give_resource_tool(player, pet, element.tags[RESOURCE_TOOL_TAG])
+  if element.tags[TAG.RESOURCE_TOOL] and pet then
+    give_resource_tool(player, pet, element.tags[TAG.RESOURCE_TOOL])
     return
   end
-  local upgrade = element.tags[UPGRADE_TAG] and upgrade_by_id(element.tags[UPGRADE_TAG])
+  local upgrade = element.tags[TAG.UPGRADE] and upgrade_by_id(element.tags[TAG.UPGRADE])
   if upgrade and pet then
     try_buy_upgrade(player, pet, upgrade)
     update_window(player, pet)
@@ -1752,7 +1858,7 @@ end)
 -- target check.
 script.on_event(defines.events.on_gui_elem_changed, function(event)
   local element = event.element
-  local index = element.tags[PRIORITY_TAG]
+  local index = element.tags[TAG.PRIORITY]
   local pet = storage.pets[event.player_index]
   if not (index and pet) then return end
   pet.priority_targets[index] = element.elem_value
@@ -1761,13 +1867,13 @@ end)
 script.on_event(defines.events.on_gui_checked_state_changed, function(event)
   local element = event.element
   local pet = storage.pets[event.player_index]
-  if not (element.tags[IGNORE_UNLISTED_TAG] and pet) then return end
+  if not (element.tags[TAG.IGNORE_UNLISTED] and pet) then return end
   pet.ignore_unlisted = element.state
 end)
 
 script.on_event(defines.events.on_gui_switch_state_changed, function(event)
   local element = event.element
-  local switch = element.tags[SWITCH_TAG]
+  local switch = element.tags[TAG.SWITCH]
   local pet = storage.pets[event.player_index]
   if not (switch and pet) then return end
   pet.switches[switch] = element.switch_state == SWITCH_STATE.ON
@@ -1800,10 +1906,10 @@ script.on_event(defines.events.on_player_cursor_stack_changed, resource_tools.on
 script.on_event(defines.events.on_tick, function(event)
   resource_tools.on_tick(event.tick)
   local is_refresh_tick = event.tick % WINDOW_REFRESH_TICKS == 0
-  for _, player in pairs(game.players) do
+  for _, player in pairs(game.connected_players) do
     if update_pet(player) then
       local pet = storage.pets[player.index]
-      if pet.switches[SWITCH_DRONE] then burn_fuel(pet) end
+      if pet.switches[SWITCH.DRONE] then burn_fuel(pet) end
       update_jet(pet)
       update_light(pet)
       update_addon_effect(pet, event.tick)

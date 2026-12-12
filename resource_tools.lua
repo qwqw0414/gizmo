@@ -16,12 +16,14 @@ local DRILL_SEARCH_MARGIN = 10
 local MAX_RESOURCE_AMOUNT = 4294967295
 
 -- Set by setup: warn(player, message) shows a warning; try_pay(player, tile_count) charges the
--- drone for that many tiles and returns whether it could.
-local warn, try_pay
+-- drone for that many tiles and returns whether it could; on_done(player, tool, position) is told
+-- about finished work (the tool used and the middle of the work).
+local warn, try_pay, on_done
 
 function resource_tools.setup(hooks)
   warn = hooks.warn
   try_pay = hooks.try_pay
+  on_done = hooks.on_done
 end
 
 function resource_tools.init_storage()
@@ -230,6 +232,12 @@ local function finish_move(player, selection, placements)
   clear_resource_selection(player.index)
   player.cursor_stack.set_stack{name = MOVE_TOOL, count = 1}
   local failed_count = execute_move(surface, plan, source_tiles)
+  local sum_x, sum_y = 0, 0
+  for _, move in pairs(plan) do
+    sum_x, sum_y = sum_x + move.target.x, sum_y + move.target.y
+  end
+  -- Tile corners to the middle of the tiles.
+  on_done(player, MOVE_TOOL, {x = sum_x / #plan + 0.5, y = sum_y / #plan + 0.5})
   if failed_count > 0 then
     warn(player, {"gizmo-message.resource-move-partially-failed", failed_count})
     return
@@ -248,6 +256,11 @@ local function delete_resources(player, event)
   end
   if not try_pay(player, #resources) then return end
   for _, entity in pairs(resources) do entity.destroy() end
+  local area = event.area
+  on_done(player, DELETE_TOOL, {
+    x = (area.left_top.x + area.right_bottom.x) / 2,
+    y = (area.left_top.y + area.right_bottom.y) / 2,
+  })
   refresh_mining_drills(event.surface, {
     {event.area.left_top.x, event.area.left_top.y},
     {event.area.right_bottom.x, event.area.right_bottom.y},
