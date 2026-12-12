@@ -8,5 +8,5 @@
     "base >= 2.1",
     "? space-age"
   ],
-  "description": "Gizmo, a pet drone that follows you around. Fuel it and install retrofits from its window: it fights, builds, repairs, lights the night and even moves or deletes resource patches."
+  "description": "Gizmo, a pet drone that follows you around. Fuel it and research upgrades from its window: it fights, builds, repairs, scouts, lights the night and even moves or deletes resource patches."
 }

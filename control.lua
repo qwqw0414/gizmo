@@ -1,5 +1,6 @@
 local resource_tools = require("resource_tools")
 local repair_arm = require("repair_arm")
+local scanner = require("scanner")
 
 local DRONE_NAME = "gizmo-drone"
 
@@ -162,15 +163,17 @@ local UPGRADE = {
   LIGHT = "light",
   REACTOR = "reactor",
 }
--- Listed in this order in the window.
+-- Listed in this order in the window: by when the vanilla tech tree lets the player make the
+-- item (electronic circuits, then red science, advanced circuits, blue science, yellow science).
 local UPGRADES = {
+  {id = UPGRADE.BUILD, item = "electronic-circuit", count = 10},
   {id = UPGRADE.LIGHT, item = "small-lamp", count = 1},
   {id = UPGRADE.GUN, item = "gun-turret", count = 1},
-  {id = UPGRADE.LASER, item = "laser-turret", count = 1},
-  {id = UPGRADE.BUILD, item = "electronic-circuit", count = 10},
+  {id = scanner.UPGRADE, item = "radar", count = 5},
   {id = repair_arm.UPGRADE, item = "repair-pack", count = 50},
   {id = UPGRADE.MODULES_1, item = "advanced-circuit", count = 10, module_slots = 2},
   {id = UPGRADE.MODULES_2, item = "processing-unit", count = 10, module_slots = 2, requires = UPGRADE.MODULES_1},
+  {id = UPGRADE.LASER, item = "laser-turret", count = 1},
   {id = UPGRADE.RESOURCES, item = "processing-unit", count = 50},
   {id = UPGRADE.REACTOR, item = "fission-reactor-equipment", count = 1},
 }
@@ -241,9 +244,11 @@ local ADDON_FX = {
 -- fuel burning included, while it keeps following; attack (gun and laser) and auto construction
 -- can also be switched off on their own.
 local SWITCH = {DRONE = "drone", ATTACK = "attack", BUILD = "build", LIGHT = "light"}
-local SWITCHES = {SWITCH.DRONE, SWITCH.ATTACK, SWITCH.BUILD, repair_arm.SWITCH, SWITCH.LIGHT}
+local SWITCHES = {
+  SWITCH.DRONE, SWITCH.ATTACK, SWITCH.BUILD, repair_arm.SWITCH, SWITCH.LIGHT, scanner.SWITCH,
+}
 -- Switches in their own row of the support section.
-local SUPPORT_SWITCHES = {SWITCH.BUILD, repair_arm.SWITCH, SWITCH.LIGHT}
+local SUPPORT_SWITCHES = {SWITCH.BUILD, repair_arm.SWITCH, SWITCH.LIGHT, scanner.SWITCH}
 -- On/off switches like the constant combinator's: off on the left, on on the right.
 local SWITCH_STATE = {ON = "right", OFF = "left"}
 -- Same as the game's slot size; vanilla entity windows are 10 slots wide.
@@ -606,6 +611,22 @@ end
 -- Whether a feature runs: its own switch and the drone's main switch are both on.
 local function is_switched_on(pet, switch)
   return pet.switches[SWITCH.DRONE] and pet.switches[switch]
+end
+
+-- Told once when the switched-on drone runs out of fuel: an alert on the drone and its power-down
+-- sound (data.lua), for the owner only. The alert goes once it has power again or is switched off.
+local FUEL_ALERT = {ICON = {type = "item", name = "coal"}, SOUND = "gizmo-power-down"}
+
+local function update_fuel_alert(player, pet)
+  local is_dry = pet.switches[SWITCH.DRONE] and not is_powered(pet)
+  if is_dry == (pet.is_fuel_alerted or false) then return end
+  pet.is_fuel_alerted = is_dry
+  if not is_dry then
+    player.remove_alert{type = defines.alert_type.custom, icon = FUEL_ALERT.ICON}
+    return
+  end
+  player.add_custom_alert(pet.entity, FUEL_ALERT.ICON, {"gizmo-message.out-of-fuel"}, true)
+  player.play_sound{path = FUEL_ALERT.SOUND}
 end
 
 -- Keeps the light on while it is installed, switched on and powered. The light is attached to the
@@ -1204,6 +1225,13 @@ repair_arm.setup{
   fire_beam = fire_task_beam,
   on_action = function(pet, tick) start_addon_effect(pet, tick, ADDON_FX.ACTION) end,
 }
+scanner.setup{
+  has_upgrade = has_upgrade,
+  is_switched_on = is_switched_on,
+  is_powered = is_powered,
+  try_spend_energy = try_spend_energy,
+  energy_cost = energy_cost,
+}
 
 -- The owner's main inventory, taken from their character: in remote (map) view the player has
 -- no main inventory of their own, but the window still shows and pays from the character's.
@@ -1491,6 +1519,7 @@ local function update_window(player, pet)
     [SWITCH.BUILD] = has_upgrade(pet, UPGRADE.BUILD),
     [repair_arm.SWITCH] = has_upgrade(pet, repair_arm.UPGRADE),
     [SWITCH.LIGHT] = has_upgrade(pet, UPGRADE.LIGHT),
+    [scanner.SWITCH] = has_upgrade(pet, scanner.UPGRADE),
   }
   for _, switch in ipairs(SWITCHES) do
     local element = find_switch(drone_panel, switch)
@@ -1844,12 +1873,14 @@ script.on_event(defines.events.on_tick, function(event)
     if update_pet(player) then
       local pet = storage.pets[player.index]
       if pet.switches[SWITCH.DRONE] then burn_fuel(pet) end
+      update_fuel_alert(player, pet)
       update_light(pet)
       update_addon_effect(pet, event.tick)
       try_attack(player, pet, event.tick)
       turn_drone(pet)
       try_auto_build(player, pet, event.tick)
       repair_arm.update(player, pet, event.tick)
+      scanner.update(player, pet, event.tick)
     end
     if is_refresh_tick then
       update_window(player, storage.pets[player.index])

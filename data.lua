@@ -166,12 +166,14 @@ data:extend({
     linked_game_control = "open-gui",
   },
   {type = "sound", name = "gizmo-gunshot", category = "weapon", variations = gunshot_variations},
-  -- Spidertron sounds, as the drone wears its body: the door for the window, the power-up for an
-  -- installed retrofit.
+  -- Spidertron sounds, as the drone wears its body: the door for the window, the power-up for a
+  -- finished research, the power-down for running out of fuel.
   {type = "sound", name = "gizmo-open", category = "gui-effect",
     filename = "__base__/sound/spidertron/spidertron-door-open.ogg", volume = 0.45},
   {type = "sound", name = "gizmo-install", category = "game-effect",
     filename = "__base__/sound/spidertron/spidertron-activate.ogg", volume = 0.6},
+  {type = "sound", name = "gizmo-power-down", category = "game-effect",
+    filename = "__base__/sound/spidertron/spidertron-deactivate.ogg", volume = 0.6},
   -- Finished resource work: the blueprint build whoosh for a move, the deconstruction sound for
   -- a delete.
   {type = "sound", name = "gizmo-resource-move", category = "game-effect", variations = {
