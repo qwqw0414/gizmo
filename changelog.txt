@@ -1,4 +1,9 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.0.1
+Date: 12. 12. 2026
+  Changes:
+    - Gizmo stays on the side it is on while you walk, trailing behind you, instead of always moving to your right.
+---------------------------------------------------------------------------------------------------
 Version: 1.0.0
 Date: 12. 12. 2026
   Features:
