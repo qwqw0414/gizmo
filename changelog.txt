@@ -1,4 +1,18 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.0.2
+Date: 12. 12. 2026
+  Features:
+    - Sentinel scanner research: charts the map around you and warns of nearby enemies.
+    - The red fuel icon blinks over Gizmo when it runs out of fuel, with a power-down sound.
+  Changes:
+    - Prism cannon fires the destroyer's electric beam and measures its range to the target's edge, like the destroyer.
+    - Higher fuel cost for the prism cannon and construction (x5), and for repair and resource work (x10).
+    - Gizmo no longer circles around you while you stand still.
+    - Removed the boost flame under the moving drone.
+    - Retrofits are now drone research, listed in the order their items become available.
+  Bugfixes:
+    - Opening the drone window from the map view no longer causes an error.
+---------------------------------------------------------------------------------------------------
 Version: 1.0.1
 Date: 12. 12. 2026
   Changes:
