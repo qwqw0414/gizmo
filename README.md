@@ -1,6 +1,6 @@
 # Gizmo (기즈모)
 
-플레이어를 따라다니는 펫 드론 모드입니다. 창에서 연료를 넣고 드론 개조를 설치하면 전투, 건설, 수리, 조명은 물론 자원 이동과 삭제까지 해냅니다.
+플레이어를 따라다니는 펫 드론 모드입니다. 창에서 연료를 넣고 드론 연구를 설치하면 전투, 건설, 수리, 조명은 물론 자원 이동과 삭제까지 해냅니다.
 
 A pet drone that follows you around. Fuel it and install retrofits from its window: it fights, builds, repairs, lights the night and even moves or deletes resource patches.
 
@@ -10,7 +10,7 @@ A pet drone that follows you around. Fuel it and install retrofits from its wind
 ## 사용법
 
 - 모든 플레이어 곁에 기즈모가 자동으로 나타나 따라다닙니다.
-- 기즈모를 클릭하면 창이 열립니다. 왼쪽부터 캐릭터 인벤토리, 드론, 드론 개조 패널입니다.
+- 기즈모를 클릭하면 창이 열립니다. 왼쪽부터 캐릭터 인벤토리, 드론, 드론 연구 패널입니다.
 - 상단 스위치로 드론 전체를 켜고 끕니다. 꺼져 있으면 따라다니기만 하고 연료를 쓰지 않습니다.
 
 ## 드론 패널
@@ -23,9 +23,9 @@ A pet drone that follows you around. Fuel it and install retrofits from its wind
 
 연료는 대기 중에도 조금씩 쓰이고(석탄 1개 약 2분), 공격, 건설, 자원 작업에는 더 쓰입니다. 속도 모듈은 공격과 건설을 빠르게 하는 대신 연료를 더 쓰고, 효율 모듈은 연료를 아낍니다.
 
-## 드론 개조
+## 드론 연구
 
-| 개조 | 재료 | 기능 |
+| 연구 | 재료 | 기능 |
 |---|---|---|
 | 루멘 램프 | 소형 램프 1 | 어두울 때 드론 주변을 밝힘 |
 | 벌컨 포드 | 기관포탑 1 | 기관포탑 탄약으로 공격 |
