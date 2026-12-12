@@ -137,13 +137,15 @@ local OPEN_INPUT = "gizmo-open"
 -- padding (bordered_frame has less on top), and the side panels start their content as high as the
 -- drone panel (entity_frame's top padding).
 -- The spacings give rows and lines of text room to breathe: between rows of a section, between
--- retrofit rows, and between a retrofit's name and its description.
+-- retrofit rows, between a retrofit's name and its description, and under the retrofit panel's
+-- title.
 local LAYOUT = {
   SECTION_PADDING = 8,
   PANEL_TOP_PADDING = 8,
   SECTION_ROW_SPACING = 8,
   UPGRADE_ROW_SPACING = 12,
   UPGRADE_TEXT_SPACING = 2,
+  UPGRADE_TITLE_SPACING = 8,
 }
 local UPGRADE_TEXT = {WIDTH = 240, DESCRIPTION_COLOR = {0.75, 0.75, 0.75}}
 -- Every feature starts locked and is bought once per drone with items from the player's main
@@ -1620,7 +1622,8 @@ local function open_window(player, pet)
     style = "inside_shallow_frame_with_padding", direction = "vertical"}
   upgrade_panel.style.vertically_stretchable = true
   upgrade_panel.style.top_padding = LAYOUT.PANEL_TOP_PADDING
-  upgrade_panel.add{type = "label", caption = {"gizmo-gui.addons"}, style = "caption_label"}
+  local upgrade_title = upgrade_panel.add{type = "label", caption = {"gizmo-gui.addons"}, style = "caption_label"}
+  upgrade_title.style.bottom_margin = LAYOUT.UPGRADE_TITLE_SPACING
   add_upgrades(upgrade_panel)
 
   pet.window_shown = new_window_cache()
