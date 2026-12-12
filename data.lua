@@ -133,27 +133,6 @@ for _, source in ipairs(TASK_BEAM_SOURCES) do
   task_beams[#task_beams + 1] = beam
 end
 
--- Boost flame under the moving drone: the middle jet of the rocket silo's flame, cut out of each
--- frame (the sheet also holds the two side jets). Crop measured on the 2.1 sheet.
-local JET_SHEET = "__base__/graphics/entity/rocket-silo/rocket-jet.png"
-local JET_FRAME_COUNT = 8
-local JET_SHEET_COLUMNS = 4
-local JET_FRAME_WIDTH, JET_FRAME_HEIGHT = 290, 288
-local JET_CROP = {x = 97, y = 66, width = 124, height = 216}
--- About half a tile wide at full size, like the companion drones' flame.
-local JET_SCALE = 0.14
-
-local jet_stripes = {}
-for frame = 0, JET_FRAME_COUNT - 1 do
-  jet_stripes[#jet_stripes + 1] = {
-    filename = JET_SHEET,
-    width_in_frames = 1,
-    height_in_frames = 1,
-    x = (frame % JET_SHEET_COLUMNS) * JET_FRAME_WIDTH + JET_CROP.x,
-    y = math.floor(frame / JET_SHEET_COLUMNS) * JET_FRAME_HEIGHT + JET_CROP.y,
-  }
-end
-
 local pictures = {}
 for direction_index = 0, DIRECTION_COUNT - 1 do
   pictures[#pictures + 1] = drone_picture(direction_index)
@@ -246,21 +225,6 @@ if mods["space-age"] then
     buff_animation("gizmo-fx-yumako-front", "yumako-regen/regen-front", true),
   })
 end
-data:extend({
-  {
-    type = "animation",
-    name = "gizmo-jet-flame",
-    stripes = jet_stripes,
-    width = JET_CROP.width,
-    height = JET_CROP.height,
-    frame_count = JET_FRAME_COUNT,
-    animation_speed = 0.5,
-    scale = JET_SCALE,
-    draw_as_glow = true,
-    blend_mode = "additive",
-  },
-})
-
 -- Resource move and delete, after the oreon mod: two selection tools that pick only resource
 -- entities, and a blueprint of marker entities that previews (and rotates) a picked area while
 -- the player places it. Resources cannot go into blueprints, hence the markers; their ghosts are

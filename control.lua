@@ -23,24 +23,6 @@ local AIM_TOLERANCE = 1 / DIRECTION_COUNT
 -- Must match FLYING_HEIGHT in data.lua so shots start at the drawn drone, not its ground spot.
 local DRONE_SPRITE_OFFSET = {0, -1}
 
--- Boost flame (data.lua) under the body while the drone moves, grown with its speed the way the
--- companion drones do: smallest when barely moving, full size from FULL_SPEED (tiles per tick).
--- The flame hangs from just under the body: its top edge stays at TOP_Y below the drone's ground
--- spot as it scales. HEIGHT is its full-size height (crop height * scale / 32).
-local JET = {
-  ANIMATION = "gizmo-jet-flame",
-  MIN_SPEED = 0.015,
-  FULL_SPEED = 0.11,
-  MIN_SCALE = 0.15,
-  SENSITIVITY = 100,
-  TOP_Y = -0.6,
-  HEIGHT = 216 * 0.14 / 32,
-  RENDER_LAYER = "object",
-  -- Smaller size changes are not written to the flame (they would not show).
-  SCALE_EPSILON = 0.01,
-}
-JET.SCALE_GAIN = (1 - JET.MIN_SCALE) / math.log(1 + JET.SENSITIVITY * JET.FULL_SPEED)
-
 local FUEL_SLOT_COUNT = 3
 local AMMO_SLOT_COUNT = 2
 -- All slots the window shows; upgrades unlock them two at a time.
@@ -644,42 +626,6 @@ local function update_light(pet)
     pet.light.destroy()
     pet.light = nil
   end
-end
-
-local function remove_jet(pet)
-  if pet.jet and pet.jet.valid then pet.jet.destroy() end
-  pet.jet = nil
-end
-
--- Shows the boost flame while the drone moves and has fuel, sized by its last step.
--- The flame is attached to the drone, so it goes away with it.
-local function update_jet(pet)
-  local speed = pet.step_length or 0
-  local drone = pet.entity
-  if speed < JET.MIN_SPEED or not (pet.switches[SWITCH.DRONE] and is_powered(pet)) or not (drone and drone.valid) then
-    remove_jet(pet)
-    return
-  end
-  local scale = math.min(1, JET.MIN_SCALE + JET.SCALE_GAIN * math.log(1 + JET.SENSITIVITY * speed))
-  local target = {entity = drone, offset = {0, JET.TOP_Y + JET.HEIGHT * scale / 2}}
-  local jet = pet.jet
-  if not (jet and jet.valid) then
-    pet.jet = rendering.draw_animation{
-      animation = JET.ANIMATION,
-      target = target,
-      surface = drone.surface,
-      render_layer = JET.RENDER_LAYER,
-      x_scale = scale,
-      y_scale = scale,
-    }
-    pet.jet_scale = scale
-    return
-  end
-  if math.abs(scale - pet.jet_scale) < JET.SCALE_EPSILON then return end
-  jet.target = target
-  jet.x_scale = scale
-  jet.y_scale = scale
-  pet.jet_scale = scale
 end
 
 local function remove_addon_effect(pet)
@@ -1886,7 +1832,6 @@ script.on_event(defines.events.on_tick, function(event)
     if update_pet(player) then
       local pet = storage.pets[player.index]
       if pet.switches[SWITCH.DRONE] then burn_fuel(pet) end
-      update_jet(pet)
       update_light(pet)
       update_addon_effect(pet, event.tick)
       try_attack(player, pet, event.tick)
