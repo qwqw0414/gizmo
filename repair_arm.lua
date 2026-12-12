@@ -12,7 +12,8 @@ local SCAN_INTERVAL_TICKS = 30
 -- One pulse every PULSE_TICKS heals what the repair pack would over that time (its speed is health
 -- per tick, as for a character) and wears the pack down by as much.
 local PULSE_TICKS = 20
-local PULSE_ENERGY = 20000
+-- Paid from the fuel for every pulse: one coal (4 MJ) is 20 pulses, about 7 seconds of repairing.
+local PULSE_ENERGY = 200000
 local BEAM = "gizmo-repair-beam"
 local SPARKS = "gizmo-repair-sparks"
 local NOT_REPAIRABLE_FLAG = "not-repairable"

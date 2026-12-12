@@ -93,8 +93,8 @@ local LASER_BASE_DAMAGE = 10
 local LASER_DAMAGE_TYPE = "electric"
 local LASER_BEAM = "gizmo-laser-beam"
 local LASER_BEAM_DURATION_TICKS = 20
--- Paid from the fuel for every shot: one coal (4 MJ) is 100 shots, about 33 seconds of steady fire.
-local LASER_SHOT_ENERGY = 40000
+-- Paid from the fuel for every shot: one coal (4 MJ) is 20 shots, about 7 seconds of steady fire.
+local LASER_SHOT_ENERGY = 200000
 
 -- Construction works like a personal roboport: jobs within range of the character, paid from and
 -- into the character's main inventory. This is the MK1 personal roboport's construction radius.
@@ -103,8 +103,8 @@ local BUILD_RANGE = 15
 local BUILD_INTERVAL_TICKS = 30
 -- While nothing in range needs building, the drone looks again only this often.
 local BUILD_IDLE_INTERVAL_TICKS = 60
--- Paid from the fuel for every finished job: one coal (4 MJ) is 80 jobs.
-local BUILD_JOB_ENERGY = 50000
+-- Paid from the fuel for every finished job: one coal (4 MJ) is 16 jobs.
+local BUILD_JOB_ENERGY = 250000
 -- Long enough for the beam to be seen at two jobs a second.
 local BUILD_BEAM_DURATION_TICKS = 15
 -- Kinds of construction job.
@@ -224,8 +224,8 @@ local RESOURCE_TOOL_BUTTONS = {
   {tool = resource_tools.DELETE_TOOL, sprite = "utility/trash", style = "tool_button_red",
     tooltip = {"", "[font=default-bold]", {"gizmo-gui.resource-delete"}, "[/font]\n", {"gizmo-gui.resource-delete-description"}}},
 }
--- Fuel per resource tile moved or deleted: one coal (4 MJ) covers 400 tiles.
-local RESOURCE_TILE_ENERGY = 10000
+-- Fuel per resource tile moved or deleted: one coal (4 MJ) covers 40 tiles.
+local RESOURCE_TILE_ENERGY = 100000
 -- Reaction to finished resource work: the drone spins once on the spot over SPIN_TICKS, zaps the
 -- middle of the work for BEAM_TICKS with the tesla beam (fallback_beam without Space Age), shows its
 -- work effect (ADDON_FX) and plays the matching sound (data.lua).
