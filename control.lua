@@ -382,6 +382,15 @@ local function new_pet()
   return pet
 end
 
+local function has_upgrade(pet, id)
+  return pet.upgrades[id] == true
+end
+
+-- Discharged drones still follow their owner but cannot attack, build or circle.
+local function is_powered(pet)
+  return pet.fuel_energy > 0 or has_upgrade(pet, UPGRADE.REACTOR)
+end
+
 local function idle_spot(owner_position, angle)
   return {
     x = owner_position.x + math.cos(angle) * IDLE.RADIUS,
@@ -390,8 +399,9 @@ local function idle_spot(owner_position, angle)
 end
 
 -- Counts how long the owner has stood still and advances the circling angle once that is long
--- enough. While the owner walks, the drone keeps to the side it is on: its spot follows its own
--- direction from the owner, so with the lagging follow it trails behind them.
+-- enough and the drone has power; without it, the drone just waits at its spot. While the owner
+-- walks, the drone keeps to the side it is on: its spot follows its own direction from the owner,
+-- so with the lagging follow it trails behind them.
 local function update_orbit(pet, owner_position, drone_position)
   local last = pet.last_owner_position or owner_position
   local owner_step = math.sqrt((owner_position.x - last.x) ^ 2 + (owner_position.y - last.y) ^ 2)
@@ -402,7 +412,7 @@ local function update_orbit(pet, owner_position, drone_position)
     return
   end
   pet.idle_ticks = pet.idle_ticks + 1
-  if pet.idle_ticks >= IDLE.ORBIT_DELAY_TICKS then
+  if pet.idle_ticks >= IDLE.ORBIT_DELAY_TICKS and is_powered(pet) then
     pet.orbit_angle = (pet.orbit_angle + IDLE.ORBIT_ANGLE_PER_TICK) % TWO_PI
   end
 end
@@ -561,10 +571,6 @@ local REJECT_MESSAGE_BY_SLOT = {
   [SLOT.MODULE] = {"gizmo-message.not-module"},
 }
 
-local function has_upgrade(pet, id)
-  return pet.upgrades[id] == true
-end
-
 local function unlocked_module_slots(pet)
   local count = 0
   for _, upgrade in ipairs(UPGRADES) do
@@ -639,10 +645,6 @@ local function try_spend_energy(pet, amount)
   return true
 end
 
--- Discharged drones still follow their owner but cannot attack or build.
-local function is_powered(pet)
-  return pet.fuel_energy > 0 or has_upgrade(pet, UPGRADE.REACTOR)
-end
 
 -- Whether a feature runs: its own switch and the drone's main switch are both on.
 local function is_switched_on(pet, switch)
