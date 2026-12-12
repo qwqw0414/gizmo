@@ -1,0 +1,12 @@
+---------------------------------------------------------------------------------------------------
+Version: 1.0.0
+Date: 12. 12. 2026
+  Features:
+    - Gizmo, a pet drone that follows every player, circles idly when they stand still and is opened by clicking it.
+    - Three-panel window: character inventory, the drone (airframe, combat, support) and retrofits.
+    - Airframe: chemical fuel with a fuel bar, and module slots for speed and efficiency modules.
+    - Combat: Vulcan pod (gun turret ammo) and prism cannon (laser on fuel), with target priorities.
+    - Support: Architect core builds, deconstructs and upgrades; repair arm uses repair packs; lumen lamp lights the dark.
+    - Geo shifter moves and deletes resource tiles on the same surface.
+    - Isotope reactor removes the need for fuel.
+    - Space Age: yumako glow on install, jellynut swirl and tesla beam on drone work.

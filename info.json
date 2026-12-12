@@ -1,6 +1,6 @@
 {
   "name": "gizmo",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "title": "Gizmo",
   "author": "onekine",
   "factorio_version": "2.1",
@@ -8,5 +8,5 @@
     "base >= 2.1",
     "? space-age"
   ],
-  "description": "A pet drone that follows you around. Fuel it from its window: it fights with a gun turret gun and a destroyer-grade laser, and builds, deconstructs and upgrades like construction robots."
+  "description": "Gizmo, a pet drone that follows you around. Fuel it and install retrofits from its window: it fights, builds, repairs, lights the night and even moves or deletes resource patches."
 }
