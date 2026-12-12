@@ -1,9 +1,9 @@
 {
   "name": "drong",
-  "version": "0.2.0",
+  "version": "0.5.0",
   "title": "Drong",
   "author": "onekine",
   "factorio_version": "2.1",
   "dependencies": ["base >= 2.1", "? space-age"],
-  "description": "A pet drone that follows you around and circles you while you stand still."
+  "description": "A pet drone that follows you around. Fuel it and load gun turret ammo from its window and it fights like a gun turret."
 }

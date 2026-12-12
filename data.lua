@@ -13,6 +13,21 @@ local DIRECTION_COUNT = 64
 local FLYING_HEIGHT = 1
 local PIXELS_PER_TILE = 32
 local ICON = "__base__/graphics/icons/spidertron.png"
+-- Covers the lifted torso (about 1.2 tiles across, centred 1.3 tiles up).
+local SELECTION_BOX = {{-0.6, -2.0}, {0.6, -0.5}}
+-- Above the default (50) so the drone wins the click when it hovers over a building.
+local SELECTION_PRIORITY = 60
+
+-- The same shots a gun turret makes; damage is applied by control.lua.
+local GUNSHOT_SOUND_FILE_COUNT = 4
+local GUNSHOT_VOLUME = 0.4
+local gunshot_variations = {}
+for index = 1, GUNSHOT_SOUND_FILE_COUNT do
+  gunshot_variations[#gunshot_variations + 1] = {
+    filename = "__base__/sound/fight/gun-turret-gunshot-" .. index .. ".ogg",
+    volume = GUNSHOT_VOLUME,
+  }
+end
 
 -- Vanilla shifts are in pixels at spidertron scale 1.
 local function torso_shift(x_px, y_px, is_airborne)
@@ -58,6 +73,24 @@ local function drone_picture(direction_index)
   }
 end
 
+-- Empty-slot placeholders for the drone window, from the pictures the game ships in
+-- __core__/graphics/icons/mip/. Dimmed grey like the faint icons in empty car and tank slots;
+-- the game's own utility/empty_ammo_slot would draw at full brightness.
+local EMPTY_SLOT_TINT = {0.45, 0.45, 0.45, 0.45}
+
+local function empty_slot_sprite(name, file_name)
+  return {
+    type = "sprite",
+    name = name,
+    filename = "__core__/graphics/icons/mip/" .. file_name .. ".png",
+    priority = "extra-high-no-scale",
+    size = 64,
+    mipmap_count = 2,
+    flags = {"gui-icon"},
+    tint = EMPTY_SLOT_TINT,
+  }
+end
+
 local pictures = {}
 for direction_index = 0, DIRECTION_COUNT - 1 do
   pictures[#pictures + 1] = drone_picture(direction_index)
@@ -65,8 +98,7 @@ end
 
 data:extend({
   {
-    -- No `minable` and no `selection_box`: players can neither pick it up nor select it,
-    -- so it never steals clicks from buildings. It is made indestructible at runtime.
+    -- No `minable`, so players cannot pick it up; it is made indestructible at runtime.
     type = "simple-entity-with-owner",
     name = "drong-drone",
     icon = ICON,
@@ -79,7 +111,19 @@ data:extend({
     max_health = 100,
     collision_box = {{-0.2, -0.2}, {0.2, 0.2}},
     collision_mask = {layers = {}},
+    selection_box = SELECTION_BOX,
+    selection_priority = SELECTION_PRIORITY,
     render_layer = "air-object",
     pictures = pictures,
   },
+  {
+    -- Fires on the same click that opens entity GUIs; the handler checks whether the drone was under the cursor.
+    type = "custom-input",
+    name = "drong-open",
+    key_sequence = "",
+    linked_game_control = "open-gui",
+  },
+  {type = "sound", name = "drong-gunshot", category = "weapon", variations = gunshot_variations},
+  empty_slot_sprite("drong-empty-fuel-slot", "empty-fuel-slot"),
+  empty_slot_sprite("drong-empty-ammo-slot", "empty-ammo-slot"),
 })
