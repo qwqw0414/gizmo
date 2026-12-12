@@ -390,14 +390,15 @@ local function idle_spot(owner_position, angle)
 end
 
 -- Counts how long the owner has stood still and advances the circling angle once that is long
--- enough; any real step puts the drone back on their right.
-local function update_orbit(pet, owner_position)
+-- enough. While the owner walks, the drone keeps to the side it is on: its spot follows its own
+-- direction from the owner, so with the lagging follow it trails behind them.
+local function update_orbit(pet, owner_position, drone_position)
   local last = pet.last_owner_position or owner_position
   local owner_step = math.sqrt((owner_position.x - last.x) ^ 2 + (owner_position.y - last.y) ^ 2)
   pet.last_owner_position = owner_position
   if owner_step >= IDLE.MOVE_EPSILON then
     pet.idle_ticks = 0
-    pet.orbit_angle = 0
+    pet.orbit_angle = math.atan2(drone_position.y - owner_position.y, drone_position.x - owner_position.x)
     return
   end
   pet.idle_ticks = pet.idle_ticks + 1
@@ -440,9 +441,9 @@ end
 
 -- The drone follows its owner, and circles them while they stand still.
 local function move_drone(pet, owner_position)
-  update_orbit(pet, owner_position)
   local entity = pet.entity
   local current = entity.position
+  update_orbit(pet, owner_position, current)
   local target = idle_spot(owner_position, pet.orbit_angle)
   local dx = target.x - current.x
   local dy = target.y - current.y
