@@ -91,6 +91,60 @@ local function empty_slot_sprite(name, file_name)
   }
 end
 
+-- The laser's beam is only a picture: control.lua applies the damage, so the beam's own
+-- action is removed.
+local laser_beam = table.deepcopy(data.raw["beam"]["laser-beam"])
+laser_beam.name = "gizmo-laser-beam"
+laser_beam.action = nil
+
+-- Construction beams: the destroyer's electric beam (the silent variant, as jobs repeat quickly),
+-- tinted per job kind. Also pictures only.
+local TASK_BEAM_TINTS = {
+  ["gizmo-build-beam"] = {0.4, 0.8, 1},
+  ["gizmo-deconstruct-beam"] = {1, 0.3, 0.3},
+  ["gizmo-upgrade-beam"] = {0.3, 1, 0.4},
+  ["gizmo-repair-beam"] = {1, 0.85, 0.3},
+}
+
+local function tint_sprites(node, tint)
+  if type(node) ~= "table" then return end
+  if node.filename then
+    node.tint = tint
+    return
+  end
+  for _, child in pairs(node) do tint_sprites(child, tint) end
+end
+
+local task_beams = {}
+for name, tint in pairs(TASK_BEAM_TINTS) do
+  local beam = table.deepcopy(data.raw["beam"]["electric-beam-no-sound"])
+  beam.name = name
+  beam.action = nil
+  tint_sprites(beam.graphics_set, tint)
+  task_beams[#task_beams + 1] = beam
+end
+
+-- Boost flame under the moving drone: the middle jet of the rocket silo's flame, cut out of each
+-- frame (the sheet also holds the two side jets). Crop measured on the 2.1 sheet.
+local JET_SHEET = "__base__/graphics/entity/rocket-silo/rocket-jet.png"
+local JET_FRAME_COUNT = 8
+local JET_SHEET_COLUMNS = 4
+local JET_FRAME_WIDTH, JET_FRAME_HEIGHT = 290, 288
+local JET_CROP = {x = 97, y = 66, width = 124, height = 216}
+-- About half a tile wide at full size, like the companion drones' flame.
+local JET_SCALE = 0.14
+
+local jet_stripes = {}
+for frame = 0, JET_FRAME_COUNT - 1 do
+  jet_stripes[#jet_stripes + 1] = {
+    filename = JET_SHEET,
+    width_in_frames = 1,
+    height_in_frames = 1,
+    x = (frame % JET_SHEET_COLUMNS) * JET_FRAME_WIDTH + JET_CROP.x,
+    y = math.floor(frame / JET_SHEET_COLUMNS) * JET_FRAME_HEIGHT + JET_CROP.y,
+  }
+end
+
 local pictures = {}
 for direction_index = 0, DIRECTION_COUNT - 1 do
   pictures[#pictures + 1] = drone_picture(direction_index)
@@ -100,7 +154,7 @@ data:extend({
   {
     -- No `minable`, so players cannot pick it up; it is made indestructible at runtime.
     type = "simple-entity-with-owner",
-    name = "drong-drone",
+    name = "gizmo-drone",
     icon = ICON,
     flags = {
       "placeable-off-grid", "not-on-map", "not-blueprintable", "not-deconstructable",
@@ -119,11 +173,144 @@ data:extend({
   {
     -- Fires on the same click that opens entity GUIs; the handler checks whether the drone was under the cursor.
     type = "custom-input",
-    name = "drong-open",
+    name = "gizmo-open",
     key_sequence = "",
     linked_game_control = "open-gui",
   },
-  {type = "sound", name = "drong-gunshot", category = "weapon", variations = gunshot_variations},
-  empty_slot_sprite("drong-empty-fuel-slot", "empty-fuel-slot"),
-  empty_slot_sprite("drong-empty-ammo-slot", "empty-ammo-slot"),
+  {type = "sound", name = "gizmo-gunshot", category = "weapon", variations = gunshot_variations},
+  -- Spidertron sounds, as the drone wears its body: the door for the window, the power-up for an
+  -- installed retrofit.
+  {type = "sound", name = "gizmo-open", category = "gui-effect",
+    filename = "__base__/sound/spidertron/spidertron-door-open.ogg", volume = 0.45},
+  {type = "sound", name = "gizmo-install", category = "game-effect",
+    filename = "__base__/sound/spidertron/spidertron-activate.ogg", volume = 0.6},
+  laser_beam,
+  empty_slot_sprite("gizmo-empty-fuel-slot", "empty-fuel-slot"),
+  empty_slot_sprite("gizmo-empty-ammo-slot", "empty-ammo-slot"),
+  empty_slot_sprite("gizmo-empty-module-slot", "empty-module-slot"),
+})
+data:extend(task_beams)
+
+-- Repair arm: the construction robot's repair sparks and repair sound, on the building repaired.
+local construction_robot = data.raw["construction-robot"]["construction-robot"]
+data:extend({
+  {
+    type = "explosion",
+    name = "gizmo-repair-sparks",
+    flags = {"not-on-map"},
+    hidden = true,
+    animations = table.deepcopy(construction_robot.sparks),
+    sound = table.deepcopy(construction_robot.repairing_sound),
+  },
+})
+
+-- Shown briefly around the drone when an add-on is installed: the swirl and glowing motes the
+-- player gets from eating jellynut and yumako on Gleba. They are Space Age graphics, so without
+-- it there is no effect.
+local ADDON_FX_FRAME_COUNT = 50
+local function buff_animation(name, file, is_glow)
+  local animation = util.sprite_load("__space-age__/graphics/sticker/" .. file, {
+    priority = "high",
+    frame_count = ADDON_FX_FRAME_COUNT,
+    scale = 0.5,
+    animation_speed = 0.5,
+    draw_as_glow = is_glow,
+  })
+  animation.type = "animation"
+  animation.name = name
+  return animation
+end
+if mods["space-age"] then
+  data:extend({
+    buff_animation("gizmo-addon-whirl-back", "jellynut-speed/whirl_back", false),
+    buff_animation("gizmo-addon-whirl-front", "jellynut-speed/whirl_front", false),
+    buff_animation("gizmo-addon-motes", "yumako-regen/regen-front", true),
+  })
+end
+data:extend({
+  {
+    type = "animation",
+    name = "gizmo-jet-flame",
+    stripes = jet_stripes,
+    width = JET_CROP.width,
+    height = JET_CROP.height,
+    frame_count = JET_FRAME_COUNT,
+    animation_speed = 0.5,
+    scale = JET_SCALE,
+    draw_as_glow = true,
+    blend_mode = "additive",
+  },
+})
+
+-- Resource move and delete, after the oreon mod: two selection tools that pick only resource
+-- entities, and a blueprint of marker entities that previews (and rotates) a picked area while
+-- the player places it. Resources cannot go into blueprints, hence the markers; their ghosts are
+-- removed as soon as they are placed. data-final-fixes.lua adds a marker per resource.
+local RESOURCE_MOVE_COLOR = {0.3, 0.7, 1}
+local RESOURCE_DELETE_COLOR = {1, 0.2, 0.2}
+local RESOURCE_CANCEL_COLOR = {0.6, 0.6, 0.6}
+-- The tool icon follows the cursor while held; a transparent one keeps the view clear.
+local TRANSPARENT_ICON = "__core__/graphics/empty.png"
+local TRANSPARENT_ICON_SIZE = 64
+-- 10 px sprite at 2.8 x: a square slightly smaller than a tile (32 px).
+local MARKER_SPRITE = "__core__/graphics/white-square.png"
+local MARKER_SPRITE_SIZE = 10
+local MARKER_SPRITE_SCALE = 2.8
+
+local function resource_tool(name, border_color, cursor_box_type)
+  return {
+    type = "selection-tool",
+    name = name,
+    icon = TRANSPARENT_ICON,
+    icon_size = TRANSPARENT_ICON_SIZE,
+    flags = {"only-in-cursor", "not-stackable"},
+    hidden = true,
+    subgroup = "other",
+    stack_size = 1,
+    select = {
+      border_color = border_color,
+      cursor_box_type = cursor_box_type,
+      mode = {"any-entity"},
+      entity_type_filters = {"resource"},
+    },
+    alt_select = {border_color = RESOURCE_CANCEL_COLOR, cursor_box_type = "not-allowed", mode = {"nothing"}},
+  }
+end
+
+local resource_placer = table.deepcopy(data.raw["blueprint"]["blueprint"])
+resource_placer.name = "gizmo-resource-placer"
+resource_placer.flags = {"only-in-cursor", "not-stackable"}
+resource_placer.hidden = true
+resource_placer.subgroup = "other"
+
+data:extend({
+  resource_tool("gizmo-resource-move-tool", RESOURCE_MOVE_COLOR, "copy"),
+  resource_tool("gizmo-resource-delete-tool", RESOURCE_DELETE_COLOR, "not-allowed"),
+  resource_placer,
+  {
+    type = "simple-entity-with-owner",
+    name = "gizmo-resource-marker",
+    icon = MARKER_SPRITE,
+    icon_size = MARKER_SPRITE_SIZE,
+    flags = {"placeable-neutral", "player-creation", "not-on-map", "hide-alt-info"},
+    hidden = true,
+    max_health = 1,
+    minable = {mining_time = 0.1, result = "gizmo-resource-marker"},
+    collision_box = {{-0.4, -0.4}, {0.4, 0.4}},
+    selection_box = {{-0.5, -0.5}, {0.5, 0.5}},
+    collision_mask = {layers = {}},
+    picture = {filename = MARKER_SPRITE, width = MARKER_SPRITE_SIZE, height = MARKER_SPRITE_SIZE, scale = MARKER_SPRITE_SCALE},
+  },
+  {
+    -- Ghosts in a blueprint need an item that places them.
+    type = "item",
+    name = "gizmo-resource-marker",
+    icon = MARKER_SPRITE,
+    icon_size = MARKER_SPRITE_SIZE,
+    flags = {"only-in-cursor"},
+    hidden = true,
+    subgroup = "other",
+    stack_size = 1,
+    place_result = "gizmo-resource-marker",
+  },
 })
