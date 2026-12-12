@@ -1205,11 +1205,18 @@ repair_arm.setup{
   on_action = function(pet, tick) start_addon_effect(pet, tick, ADDON_FX.ACTION) end,
 }
 
+-- The owner's main inventory, taken from their character: in remote (map) view the player has
+-- no main inventory of their own, but the window still shows and pays from the character's.
+local function owner_inventory(player)
+  local character = player.character
+  return character and character.get_main_inventory()
+end
+
 local function inventory_for_slot(player, pet, kind)
   if kind == SLOT.FUEL then return pet.fuel_inventory end
   if kind == SLOT.AMMO then return pet.ammo_inventory end
   if kind == SLOT.MODULE then return pet.module_inventory end
-  return player.get_main_inventory()
+  return owner_inventory(player)
 end
 
 local function empty_slot_tooltip(kind)
@@ -1437,7 +1444,7 @@ end
 local function update_window(player, pet)
   local window = player.gui.screen[UI.WINDOW]
   if not window then return end
-  local player_inventory = player.get_main_inventory()
+  local player_inventory = owner_inventory(player)
   if not player_inventory then
     window.destroy()
     return
@@ -1628,6 +1635,8 @@ local function open_window(player, pet)
 
   pet.window_shown = new_window_cache()
   update_window(player, pet)
+  -- update_window closes the window when there is no inventory to show.
+  if not window.valid then return end
   -- Registering as the opened GUI lets E / Esc close it like any game window.
   player.opened = window
 end
@@ -1653,7 +1662,7 @@ local function place_module_from_cursor(player, slot)
       slot.swap_stack(cursor)
       return
     end
-    local player_inventory = player.get_main_inventory()
+    local player_inventory = owner_inventory(player)
     if not (player_inventory and player_inventory.insert(slot) > 0) then return end
     slot.clear()
   end
@@ -1710,7 +1719,7 @@ end
 local function quick_move(player, pet, kind, slot)
   if not slot.valid_for_read then return end
   if kind ~= SLOT.PLAYER then
-    local player_inventory = player.get_main_inventory()
+    local player_inventory = owner_inventory(player)
     if player_inventory then move_stack(slot, player_inventory) end
     return
   end
@@ -1727,7 +1736,7 @@ end
 local function try_buy_upgrade(player, pet, upgrade)
   if has_upgrade(pet, upgrade.id) then return end
   if upgrade.requires and not has_upgrade(pet, upgrade.requires) then return end
-  local inventory = player.get_main_inventory()
+  local inventory = owner_inventory(player)
   if not (inventory and inventory.get_item_count(upgrade.item) >= upgrade.count) then
     warn(player, {"gizmo-message.missing-items", prototypes.item[upgrade.item].localised_name, upgrade.count})
     return
