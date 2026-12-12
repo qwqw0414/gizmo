@@ -613,20 +613,40 @@ local function is_switched_on(pet, switch)
   return pet.switches[SWITCH.DRONE] and pet.switches[switch]
 end
 
--- Told once when the switched-on drone runs out of fuel: an alert on the drone and its power-down
--- sound (data.lua), for the owner only. The alert goes once it has power again or is switched off.
-local FUEL_ALERT = {ICON = {type = "item", name = "coal"}, SOUND = "gizmo-power-down"}
+-- Like a car without fuel: the game's red fuel icon blinks over the switched-on drone while it
+-- has no power (vanilla icon size and the game alerts' blink rate), and the owner hears its
+-- power-down sound (data.lua) once as it runs dry. The icon is attached to the drone, so it goes
+-- away with it.
+local FUEL_ICON = {
+  SPRITE = "utility/fuel_icon",
+  SCALE = 0.5,
+  OFFSET = {0, -1.3},
+  BLINK_TICKS = 30,
+  RENDER_LAYER = "air-entity-info-icon",
+  SOUND = "gizmo-power-down",
+}
 
-local function update_fuel_alert(player, pet)
+local function update_fuel_icon(player, pet)
+  local drone = pet.entity
   local is_dry = pet.switches[SWITCH.DRONE] and not is_powered(pet)
+  local has_icon = pet.fuel_icon ~= nil and pet.fuel_icon.valid
+  if is_dry and not has_icon and drone and drone.valid then
+    pet.fuel_icon = rendering.draw_sprite{
+      sprite = FUEL_ICON.SPRITE,
+      target = {entity = drone, offset = FUEL_ICON.OFFSET},
+      surface = drone.surface,
+      x_scale = FUEL_ICON.SCALE,
+      y_scale = FUEL_ICON.SCALE,
+      blink_interval = FUEL_ICON.BLINK_TICKS,
+      render_layer = FUEL_ICON.RENDER_LAYER,
+    }
+  elseif not is_dry and has_icon then
+    pet.fuel_icon.destroy()
+    pet.fuel_icon = nil
+  end
   if is_dry == (pet.is_fuel_alerted or false) then return end
   pet.is_fuel_alerted = is_dry
-  if not is_dry then
-    player.remove_alert{type = defines.alert_type.custom, icon = FUEL_ALERT.ICON}
-    return
-  end
-  player.add_custom_alert(pet.entity, FUEL_ALERT.ICON, {"gizmo-message.out-of-fuel"}, true)
-  player.play_sound{path = FUEL_ALERT.SOUND}
+  if is_dry then player.play_sound{path = FUEL_ICON.SOUND} end
 end
 
 -- Keeps the light on while it is installed, switched on and powered. The light is attached to the
@@ -1873,7 +1893,7 @@ script.on_event(defines.events.on_tick, function(event)
     if update_pet(player) then
       local pet = storage.pets[player.index]
       if pet.switches[SWITCH.DRONE] then burn_fuel(pet) end
-      update_fuel_alert(player, pet)
+      update_fuel_icon(player, pet)
       update_light(pet)
       update_addon_effect(pet, event.tick)
       try_attack(player, pet, event.tick)
