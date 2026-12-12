@@ -4,16 +4,10 @@ local repair_arm = require("repair_arm")
 local DRONE_NAME = "gizmo-drone"
 
 local TWO_PI = 2 * math.pi
--- Where the drone waits: RADIUS from its owner, on their right (angle 0). The sprite is drawn
--- FLYING_HEIGHT above this, so it hovers beside the character, not at their feet. Once the owner
--- has stood still for ORBIT_DELAY_TICKS (5 s) it circles them, one lap every 10 s, and goes back to
--- their right when they move. Steps shorter than MOVE_EPSILON (tiles per tick) count as standing.
-local IDLE = {
-  RADIUS = 2.5,
-  ORBIT_DELAY_TICKS = 300,
-  ORBIT_ANGLE_PER_TICK = TWO_PI / 600,
-  MOVE_EPSILON = 0.01,
-}
+-- Where the drone waits: IDLE_RADIUS from its owner, on the side it is already on (their right when
+-- it appears). The sprite is drawn FLYING_HEIGHT above this, so it hovers beside the character, not
+-- at their feet; with the lagging follow it trails behind them as they walk.
+local IDLE_RADIUS = 2.5
 -- Fraction of the remaining distance covered each tick; gives a soft, lagging follow.
 local FOLLOW_SMOOTHING = 0.1
 -- Past this the drone jumps straight to its spot (fast vehicles, teleports).
@@ -314,8 +308,6 @@ local function apply_pet_defaults(pet)
   if #pet.module_inventory < MODULE_SLOT_COUNT then pet.module_inventory.resize(MODULE_SLOT_COUNT) end
   -- Bought upgrade ids. Drones from before upgrades existed start with none, like new ones.
   pet.upgrades = pet.upgrades or {}
-  pet.orbit_angle = pet.orbit_angle or 0
-  pet.idle_ticks = pet.idle_ticks or 0
   pet.switches = pet.switches or {}
   for _, switch in ipairs(SWITCHES) do
     if pet.switches[switch] == nil then pet.switches[switch] = true end
@@ -386,35 +378,16 @@ local function has_upgrade(pet, id)
   return pet.upgrades[id] == true
 end
 
--- Discharged drones still follow their owner but cannot attack, build or circle.
+-- Discharged drones still follow their owner but cannot attack or build.
 local function is_powered(pet)
   return pet.fuel_energy > 0 or has_upgrade(pet, UPGRADE.REACTOR)
 end
 
 local function idle_spot(owner_position, angle)
   return {
-    x = owner_position.x + math.cos(angle) * IDLE.RADIUS,
-    y = owner_position.y + math.sin(angle) * IDLE.RADIUS,
+    x = owner_position.x + math.cos(angle) * IDLE_RADIUS,
+    y = owner_position.y + math.sin(angle) * IDLE_RADIUS,
   }
-end
-
--- Counts how long the owner has stood still and advances the circling angle once that is long
--- enough and the drone has power; without it, the drone just waits at its spot. While the owner
--- walks, the drone keeps to the side it is on: its spot follows its own direction from the owner,
--- so with the lagging follow it trails behind them.
-local function update_orbit(pet, owner_position, drone_position)
-  local last = pet.last_owner_position or owner_position
-  local owner_step = math.sqrt((owner_position.x - last.x) ^ 2 + (owner_position.y - last.y) ^ 2)
-  pet.last_owner_position = owner_position
-  if owner_step >= IDLE.MOVE_EPSILON then
-    pet.idle_ticks = 0
-    pet.orbit_angle = math.atan2(drone_position.y - owner_position.y, drone_position.x - owner_position.x)
-    return
-  end
-  pet.idle_ticks = pet.idle_ticks + 1
-  if pet.idle_ticks >= IDLE.ORBIT_DELAY_TICKS and is_powered(pet) then
-    pet.orbit_angle = (pet.orbit_angle + IDLE.ORBIT_ANGLE_PER_TICK) % TWO_PI
-  end
 end
 
 -- Orientation as the game uses it: 0 is north, growing clockwise, wrapping at 1.
@@ -433,7 +406,7 @@ local function variation_of(orientation)
 end
 
 local function spawn_drone(pet, player, character)
-  local position = idle_spot(character.position, pet.orbit_angle)
+  local position = idle_spot(character.position, 0)
   local entity = character.surface.create_entity{
     name = DRONE_NAME,
     position = position,
@@ -449,12 +422,12 @@ local function spawn_drone(pet, player, character)
   pet.has_logged_teleport_failure = false
 end
 
--- The drone follows its owner, and circles them while they stand still.
+-- The drone follows its owner, keeping to the side of them it is on.
 local function move_drone(pet, owner_position)
   local entity = pet.entity
   local current = entity.position
-  update_orbit(pet, owner_position, current)
-  local target = idle_spot(owner_position, pet.orbit_angle)
+  local side = math.atan2(current.y - owner_position.y, current.x - owner_position.x)
+  local target = idle_spot(owner_position, side)
   local dx = target.x - current.x
   local dy = target.y - current.y
   if math.sqrt(dx * dx + dy * dy) < SNAP_DISTANCE then
