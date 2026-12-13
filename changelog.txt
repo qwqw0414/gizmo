@@ -1,4 +1,20 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.0.4
+Date: 13. 12. 2026
+  Features:
+    - Weapons are one research chain: Vulcan pod, Vulcan pod Mk2, prism cannon and missile pod, each replacing the one before.
+    - Missile pod: missiles with splash damage that skip targets the missiles already on their way will kill.
+    - Lumen lamp Mk2 research: 1.5x brighter and wider light.
+    - Gizmo is painted in its owner's player colour.
+  Changes:
+    - Weapons run on fuel. The ammo slots are gone; ammo left in them is returned to you.
+    - Drones that had the prism cannon keep it.
+    - The repair arm no longer uses repair packs; it uses more fuel instead.
+    - Higher fuel cost for construction (x4).
+    - New research costs, from iron plates and electronic circuits early to processing units and uranium-235 late.
+    - Gunfire and the laser leave from the drone's right hand, missiles from its middle.
+    - When the nearest enemy is out of reach, Gizmo attacks the next one in reach.
+---------------------------------------------------------------------------------------------------
 Version: 1.0.3
 Date: 13. 12. 2026
   Graphics:
