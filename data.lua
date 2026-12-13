@@ -2,8 +2,11 @@ local util = require("util")
 
 -- The drone's own sheets: 64 facings in rows of 8, frame 0 facing north and then turning
 -- clockwise; control.lua picks the frame through graphics_variation. The shadow sheet is the same
--- silhouette in black, like vanilla shadow sheets (the game sets how dark shadows are).
+-- silhouette in black, like vanilla shadow sheets (the game sets how dark shadows are). The
+-- paint is grey in the main sheet and white in the mask sheet, which takes the owner's colour
+-- (control.lua sets the drone's color to the player's), like the spidertron's mask.
 local DRONE_SHEET = "__gizmo__/graphics/drone.png"
+local DRONE_MASK_SHEET = "__gizmo__/graphics/drone-mask.png"
 local DRONE_SHADOW_SHEET = "__gizmo__/graphics/drone-shadow.png"
 local FRAME_SIZE = 128
 -- The drone is about 100 px across in its frame, so about 1.9 tiles in game.
@@ -49,11 +52,17 @@ local function shadow(layer)
   return layer
 end
 
+local function tinted(layer)
+  layer.apply_runtime_tint = true
+  return layer
+end
+
 local function drone_picture(direction_index)
   return {
     layers = {
       shadow(sheet_layer(DRONE_SHADOW_SHEET, direction_index, SHADOW_SHIFT)),
       sheet_layer(DRONE_SHEET, direction_index, {0, -FLYING_HEIGHT}),
+      tinted(sheet_layer(DRONE_MASK_SHEET, direction_index, {0, -FLYING_HEIGHT})),
     },
   }
 end
