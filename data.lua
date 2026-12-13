@@ -5,13 +5,7 @@ local util = require("util")
 -- silhouette in black, like vanilla shadow sheets (the game sets how dark shadows are). The
 -- paint is grey in the main sheet and white in the mask sheet, which takes the owner's colour
 -- (control.lua sets the drone's color to the player's), like the spidertron's mask.
--- The main sheet is animated: the fans spin inside their openings over ROTOR_FRAMES frames (the
--- blade art turned a full circle, motion blurred), one row per facing, FACINGS_PER_FILE rows per
--- file. Facings that show no fan opening (seen from behind) repeat one picture.
-local DRONE_ANIMATED_SHEETS = {"__gizmo__/graphics/drone-1.png", "__gizmo__/graphics/drone-2.png"}
-local FACINGS_PER_FILE = 32
-local ROTOR_FRAMES = 8
-local ROTOR_ANIMATION_SPEED = 0.5
+local DRONE_SHEET = "__gizmo__/graphics/drone.png"
 local DRONE_MASK_SHEET = "__gizmo__/graphics/drone-mask.png"
 local DRONE_SHADOW_SHEET = "__gizmo__/graphics/drone-shadow.png"
 local FRAME_SIZE = 128
@@ -63,39 +57,12 @@ local function tinted(layer)
   return layer
 end
 
--- Shadow and mask do not move with the blades: one frame held for the whole spin.
-local function still(layer)
-  layer.frame_count = 1
-  layer.repeat_count = ROTOR_FRAMES
-  return layer
-end
-
-local function spinning_layer(direction_index)
-  local file_index = math.floor(direction_index / FACINGS_PER_FILE) + 1
-  return {
-    stripes = {{
-      filename = DRONE_ANIMATED_SHEETS[file_index],
-      width_in_frames = ROTOR_FRAMES,
-      height_in_frames = 1,
-      x = 0,
-      y = (direction_index % FACINGS_PER_FILE) * FRAME_SIZE,
-    }},
-    priority = "high",
-    width = FRAME_SIZE,
-    height = FRAME_SIZE,
-    frame_count = ROTOR_FRAMES,
-    animation_speed = ROTOR_ANIMATION_SPEED,
-    shift = {0, -FLYING_HEIGHT},
-    scale = SPRITE_SCALE,
-  }
-end
-
-local function drone_animation(direction_index)
+local function drone_picture(direction_index)
   return {
     layers = {
-      still(shadow(sheet_layer(DRONE_SHADOW_SHEET, direction_index, SHADOW_SHIFT))),
-      spinning_layer(direction_index),
-      still(tinted(sheet_layer(DRONE_MASK_SHEET, direction_index, {0, -FLYING_HEIGHT}))),
+      shadow(sheet_layer(DRONE_SHADOW_SHEET, direction_index, SHADOW_SHIFT)),
+      sheet_layer(DRONE_SHEET, direction_index, {0, -FLYING_HEIGHT}),
+      tinted(sheet_layer(DRONE_MASK_SHEET, direction_index, {0, -FLYING_HEIGHT})),
     },
   }
 end
@@ -160,9 +127,9 @@ for _, source in ipairs(TASK_BEAM_SOURCES) do
   task_beams[#task_beams + 1] = beam
 end
 
-local animations = {}
+local pictures = {}
 for direction_index = 0, DIRECTION_COUNT - 1 do
-  animations[#animations + 1] = drone_animation(direction_index)
+  pictures[#pictures + 1] = drone_picture(direction_index)
 end
 
 data:extend({
@@ -183,7 +150,7 @@ data:extend({
     selection_box = SELECTION_BOX,
     selection_priority = SELECTION_PRIORITY,
     render_layer = "air-object",
-    animations = animations,
+    pictures = pictures,
   },
   {
     -- Fires on the same click that opens entity GUIs; the handler checks whether the drone was under the cursor.
