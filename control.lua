@@ -24,9 +24,11 @@ local AIM_TOLERANCE = 1 / DIRECTION_COUNT
 -- Must match FLYING_HEIGHT in data.lua so shots start at the drawn drone, not its ground spot.
 local DRONE_SPRITE_OFFSET = {0, -1}
 -- The drawn hands, in tiles from the drawn centre: across to the drone's own right (negative for
--- left), forward along its facing, and down the screen as they hang below the body. The gun pod is
--- the right hand and the beam emitter the left, as in the sprite sheet (data.lua); the gun's
--- barrel reaches further forward than the emitter, so its muzzle sits further along the facing.
+-- left), forward along its facing, and down the screen as they hang below the body. Gunfire and
+-- the laser leave from the right hand, the gun pod in the sprite sheet (data.lua), missiles from
+-- the middle of the body; work beams (building, repair, resource work) from the left hand, the
+-- beam emitter. The gun's barrel reaches further forward
+-- than the emitter, so its muzzle sits further along the facing.
 -- The view looks down at about 45 degrees, so distances along the screen's y axis show at
 -- Y_FORESHORTENING.
 local HAND = {
@@ -36,7 +38,6 @@ local HAND = {
 }
 
 local FUEL_SLOT_COUNT = 3
-local AMMO_SLOT_COUNT = 2
 -- All slots the window shows; upgrades unlock them two at a time.
 local MODULE_SLOT_COUNT = 4
 -- Speed modules speed up attacks and construction at the cost of more fuel; efficiency modules cut
@@ -52,9 +53,6 @@ local TICKS_PER_SECOND = 60
 local POWER_WATTS = 30000
 local ENERGY_PER_TICK = POWER_WATTS / TICKS_PER_SECOND
 
--- Fire rate, range, accepted ammo and damage research all come from this turret.
-local GUN_TURRET = "gun-turret"
-local AMMO_SOURCE = "turret"
 -- How often the drone looks for a better target (or any target, when it has none).
 local RETARGET_DELAY_TICKS = 10
 -- Target priority list, as on a gun turret; one row of slots in the window.
@@ -73,22 +71,20 @@ local DRONE_SOUND = {OPEN = "gizmo-open", INSTALL = "gizmo-install"}
 local GUNSHOT_MUZZLE_EFFECT = "explosion-gunshot-small"
 local GUNSHOT_HIT_EFFECT = "explosion-hit"
 
--- The laser fires alongside the gun and needs no ammo. Fire rate, range, damage multiplier and the
--- damage research category come from the top combat robot.
-local DESTROYER = "destroyer"
--- The destroyer's electric beam deals this once per shot (base/prototypes/entity/beams.lua).
-local LASER_BASE_DAMAGE = 10
-local LASER_DAMAGE_TYPE = "electric"
 local LASER_BEAM = "gizmo-laser-beam"
 local LASER_BEAM_DURATION_TICKS = 20
--- The destroyer measures its range to the nearest edge of the target's bounding box; the gun
--- turret (no range_mode) to its centre.
+-- The missile flies like the rocket launcher's rocket (data.lua) and reports its hit with this
+-- script trigger; the damage is applied then. Rocket launcher sound and starting speed. A missile
+-- reaches the edge of its range in about a second; after FLIGHT_TIMEOUT_TICKS one that never
+-- reported its hit (its target died first) is no longer counted on.
+local MISSILE = {PROJECTILE = "gizmo-missile", HIT_EFFECT = "gizmo-missile-hit", SOUND = "gizmo-missile-launch",
+  SPEED = 0.1, FLIGHT_TIMEOUT_TICKS = 180}
+-- Ranges measured to the nearest edge of the target's bounding box, as the destroyer does; the gun
+-- turret (no range_mode) measures to its centre.
 local RANGE_MODE_TO_BOUNDING_BOX = "center-to-bounding-box"
 -- Entity searches go by the target's centre, so they look this much further for a big target whose
 -- edge is in range: the corner of the vanilla spawner's box (half-size 2.2) is 3.11 from centre.
 local TARGET_SEARCH_MARGIN = 3.2
--- Paid from the fuel for every shot: one coal (4 MJ) is 20 shots, about 7 seconds of steady fire.
-local LASER_SHOT_ENERGY = 200000
 
 -- Construction works like a personal roboport: jobs within range of the character, paid from and
 -- into the character's main inventory. This is the MK1 personal roboport's construction radius.
@@ -97,8 +93,9 @@ local BUILD_RANGE = 15
 local BUILD_INTERVAL_TICKS = 30
 -- While nothing in range needs building, the drone looks again only this often.
 local BUILD_IDLE_INTERVAL_TICKS = 60
--- Paid from the fuel for every finished job: one coal (4 MJ) is 16 jobs.
-local BUILD_JOB_ENERGY = 250000
+-- Paid from the fuel for every finished job: one coal (4 MJ) is 4 jobs, solid fuel 12, rocket fuel
+-- 100. Fuel, not speed, is what keeps construction this early in check.
+local BUILD_JOB_ENERGY = 1000000
 -- Long enough for the beam to be seen at two jobs a second.
 local BUILD_BEAM_DURATION_TICKS = 15
 -- Kinds of construction job.
@@ -172,7 +169,9 @@ local UPGRADE_TEXT = {WIDTH = 240, DESCRIPTION_COLOR = {0.75, 0.75, 0.75}}
 -- With the reactor installed every energy cost is free: fuel is no longer needed.
 local UPGRADE = {
   GUN = "gun",
+  GUN_2 = "gun-2",
   LASER = "laser",
+  MISSILE = "missile",
   BUILD = "build",
   MODULES_1 = "modules-1",
   MODULES_2 = "modules-2",
@@ -181,20 +180,45 @@ local UPGRADE = {
   LIGHT_2 = "light-2",
   REACTOR = "reactor",
 }
--- Listed in this order in the window: by when the vanilla tech tree lets the player make the
--- item (electronic circuits, then red science, advanced circuits, blue science, yellow science).
+-- Rows are listed in this order in the window: by when the vanilla tech tree lets the player make
+-- the item (plates, electronic circuits, advanced circuits, processing units, uranium-235). The
+-- weapon is one chain: each stage replaces the weapon before it (WEAPONS).
 local UPGRADES = {
-  {id = UPGRADE.BUILD, item = "electronic-circuit", count = 10},
-  {id = UPGRADE.LIGHT, item = "small-lamp", count = 1},
-  {id = UPGRADE.GUN, item = "gun-turret", count = 1},
-  {id = scanner.UPGRADE, item = "radar", count = 5},
-  {id = repair_arm.UPGRADE, item = "repair-pack", count = 50},
-  {id = UPGRADE.MODULES_1, item = "advanced-circuit", count = 10, module_slots = 2},
+  {id = UPGRADE.GUN, item = "iron-plate", count = 100},
+  {id = UPGRADE.GUN_2, item = "steel-plate", count = 100, requires = UPGRADE.GUN},
+  {id = UPGRADE.LASER, item = "battery", count = 100, requires = UPGRADE.GUN_2},
+  {id = UPGRADE.MISSILE, item = "low-density-structure", count = 100, requires = UPGRADE.LASER},
+  {id = UPGRADE.LIGHT, item = "electronic-circuit", count = 10},
   {id = UPGRADE.LIGHT_2, item = "advanced-circuit", count = 10, requires = UPGRADE.LIGHT},
-  {id = UPGRADE.MODULES_2, item = "processing-unit", count = 10, module_slots = 2, requires = UPGRADE.MODULES_1},
-  {id = UPGRADE.LASER, item = "laser-turret", count = 1},
-  {id = UPGRADE.RESOURCES, item = "processing-unit", count = 50},
-  {id = UPGRADE.REACTOR, item = "fission-reactor-equipment", count = 1},
+  {id = scanner.UPGRADE, item = "electronic-circuit", count = 50},
+  {id = UPGRADE.BUILD, item = "electronic-circuit", count = 100},
+  {id = repair_arm.UPGRADE, item = "electronic-circuit", count = 100},
+  {id = UPGRADE.MODULES_1, item = "advanced-circuit", count = 100, module_slots = 2},
+  {id = UPGRADE.MODULES_2, item = "processing-unit", count = 100, module_slots = 2, requires = UPGRADE.MODULES_1},
+  {id = UPGRADE.RESOURCES, item = "processing-unit", count = 1000},
+  {id = UPGRADE.REACTOR, item = "uranium-235", count = 100},
+}
+-- The weapon each stage of the weapon chain gives, weakest first; the drone fires only the best one
+-- it has. No ammo: every shot is paid from the fuel (shot_energy, J). damage (per hit), cooldown
+-- (ticks) and range are before research; the force's damage and shooting speed research for
+-- `category` apply as on vanilla weapons of that category, and for `turret` that turret's damage
+-- research too. kind picks the effect: gunfire from the right hand, a beam from the left, or a
+-- missile that also hits enemies within splash_radius of the target for splash_damage.
+-- Stages 1 and 2 match the gun turret with firearm and piercing rounds (10 shots a second, range
+-- 18). The laser does 120 damage a second that no biter resists, the missile 300 plus its splash.
+-- Fuel per damage drops as the stages go up: 20, 19, 13 and 12 kJ.
+local WEAPON_KIND = {BULLET = "bullet", LASER = "laser", MISSILE = "missile"}
+local WEAPONS = {
+  {id = UPGRADE.GUN, kind = WEAPON_KIND.BULLET, category = "bullet", turret = "gun-turret",
+    damage = 5, damage_type = "physical", cooldown = 6, range = 18, shot_energy = 100000},
+  {id = UPGRADE.GUN_2, kind = WEAPON_KIND.BULLET, category = "bullet", turret = "gun-turret",
+    damage = 8, damage_type = "physical", cooldown = 6, range = 18, shot_energy = 150000},
+  {id = UPGRADE.LASER, kind = WEAPON_KIND.LASER, category = "laser",
+    damage = 30, damage_type = "electric", cooldown = 15, range = 20, range_mode = RANGE_MODE_TO_BOUNDING_BOX,
+    shot_energy = 400000},
+  {id = UPGRADE.MISSILE, kind = WEAPON_KIND.MISSILE, category = "rocket",
+    damage = 200, damage_type = "explosion", splash_damage = 50, splash_radius = 2.5, cooldown = 40, range = 24,
+    range_mode = RANGE_MODE_TO_BOUNDING_BOX, shot_energy = 2400000},
 }
 -- Light around the drone, as bright and wide as a small lamp (size 40 tiles, intensity 0.9; the
 -- light_medium sprite is 300 px) and, like a lamp, only once it gets dark. The Mk2 upgrade makes
@@ -279,7 +303,6 @@ local ENTITY_PANEL_WIDTH = 10 * SLOT_SIZE
 -- Vehicle-window look: empty drone slots show what goes in them instead of a text label.
 local EMPTY_SLOT_SPRITE_BY_SLOT = {
   fuel = "gizmo-empty-fuel-slot",
-  ammo = "gizmo-empty-ammo-slot",
   module = "gizmo-empty-module-slot",
 }
 -- Empty-slot tooltips: the slot name and the icons of every item it takes, as on vanilla fuel and
@@ -287,24 +310,27 @@ local EMPTY_SLOT_SPRITE_BY_SLOT = {
 -- so the cache cannot cause desyncs.
 local EMPTY_SLOT_TOOLTIP_BY_SLOT = {}
 -- Kinds of slot in the window: the drone's inventories and the player's.
-local SLOT = {FUEL = "fuel", AMMO = "ammo", MODULE = "module", PLAYER = "player"}
+local SLOT = {FUEL = "fuel", MODULE = "module", PLAYER = "player"}
 local PLAYER_INVENTORY_COLUMNS = 10
 local PLAYER_INVENTORY_MAX_HEIGHT = 520
--- Fuel and ammo are used up while the window is open, so it is redrawn this often.
+-- Fuel is used up while the window is open, so it is redrawn this often.
 local WINDOW_REFRESH_TICKS = 30
 local WARNING_SOUND = "utility/cannot_build"
 
 local function init_storage()
   -- pets[player_index] = {entity, has_logged_teleport_failure,
-  --   fuel_inventory, ammo_inventory, fuel_energy, burning_fuel_value, next_shot_tick,
+  --   fuel_inventory, fuel_energy, burning_fuel_value, next_shot_tick,
   --   facing, heading, target, next_search_tick, priority_targets, ignore_unlisted,
-  --   next_laser_tick, next_build_tick}
+  --   next_build_tick}
   -- Kept here rather than on the entity so everything carries on when the drone is recreated.
   -- fuel_energy is what is left of the fuel item being burned (J); burning_fuel_value is that item's
   -- full value, for the fuel bar. facing is where the body points now, heading where travel
   -- would point it (both orientations); target is the enemy being shot at, if any.
   -- priority_targets[slot] is an entity name or nil (slots may have gaps, like on a turret).
   storage.pets = storage.pets or {}
+  -- incoming_missiles[unit_number] = {damage, expires_tick}: what the missiles on their way to
+  -- that enemy will deal after its resistance, shared by every drone.
+  storage.incoming_missiles = storage.incoming_missiles or {}
   resource_tools.init_storage()
 end
 
@@ -313,7 +339,6 @@ local function apply_pet_defaults(pet)
   -- Jobs that failed (missing items, no room) since the last pass over every job in range.
   pet.skipped_jobs = pet.skipped_jobs or {}
   pet.fuel_inventory = pet.fuel_inventory or game.create_inventory(FUEL_SLOT_COUNT)
-  pet.ammo_inventory = pet.ammo_inventory or game.create_inventory(AMMO_SLOT_COUNT)
   pet.module_inventory = pet.module_inventory or game.create_inventory(MODULE_SLOT_COUNT)
   -- Older versions had fewer module slots; growing keeps what is in them.
   if #pet.module_inventory < MODULE_SLOT_COUNT then pet.module_inventory.resize(MODULE_SLOT_COUNT) end
@@ -331,7 +356,6 @@ local function apply_pet_defaults(pet)
   pet.priority_targets = pet.priority_targets or {}
   pet.ignore_unlisted = pet.ignore_unlisted or false
   pet.next_search_tick = pet.next_search_tick or 0
-  pet.next_laser_tick = pet.next_laser_tick or 0
   pet.next_build_tick = pet.next_build_tick or 0
 end
 
@@ -346,35 +370,42 @@ script.on_init(init_storage)
 
 -- Drones are respawned on the next tick, so ones made by an older version pick up the new look
 -- and the owner's colour.
--- Older versions had more ammo slots. The ammo moves into the new, smaller inventory; whatever
--- does not fit goes to the player, or onto the ground at their feet.
-local function shrink_ammo_inventory(pet, player)
-  local old_inventory = pet.ammo_inventory
-  if #old_inventory <= AMMO_SLOT_COUNT then return end
-  local new_inventory = game.create_inventory(AMMO_SLOT_COUNT)
-  for index = 1, #old_inventory do
-    local stack = old_inventory[index]
-    if stack.valid_for_read then
-      local inserted = new_inventory.insert(stack)
-      if inserted < stack.count then
-        stack.count = stack.count - inserted
-        local given = player and player.insert(stack) or 0
-        if given < stack.count and player then
-          stack.count = stack.count - given
-          player.surface.spill_item_stack{position = player.position, stack = stack}
-        end
+-- Older versions had ammo slots; the weapons now run on fuel. Their ammo goes back to the player,
+-- or onto the ground at their feet when it does not fit.
+local function remove_ammo_inventory(pet, player)
+  local inventory = pet.ammo_inventory
+  if not inventory then return end
+  for index = 1, #inventory do
+    local stack = inventory[index]
+    if stack.valid_for_read and player then
+      local given = player.insert(stack)
+      if given < stack.count then
+        stack.count = stack.count - given
+        player.surface.spill_item_stack{position = player.position, stack = stack}
       end
     end
   end
-  old_inventory.destroy()
-  pet.ammo_inventory = new_inventory
+  inventory.destroy()
+  pet.ammo_inventory = nil
+end
+
+-- Older versions sold the gun and the laser on their own. Owning a stage of the weapon chain now
+-- means owning every stage before it, so a drone that had the laser keeps it.
+local function fill_weapon_chain(pet)
+  local has_later_stage = false
+  for index = #WEAPONS, 1, -1 do
+    local id = WEAPONS[index].id
+    has_later_stage = has_later_stage or pet.upgrades[id] == true
+    if has_later_stage then pet.upgrades[id] = true end
+  end
 end
 
 script.on_configuration_changed(function()
   init_storage()
   for player_index, pet in pairs(storage.pets) do
     apply_pet_defaults(pet)
-    shrink_ammo_inventory(pet, game.get_player(player_index))
+    remove_ammo_inventory(pet, game.get_player(player_index))
+    fill_weapon_chain(pet)
     destroy_drone(pet)
   end
 end)
@@ -505,7 +536,6 @@ script.on_event(defines.events.on_player_removed, function(event)
   if not pet then return end
   destroy_drone(pet)
   pet.fuel_inventory.destroy()
-  pet.ammo_inventory.destroy()
   pet.module_inventory.destroy()
   storage.pets[event.player_index] = nil
 end)
@@ -526,19 +556,6 @@ local function is_fuel(item)
   return false
 end
 
-local function gun_turret_attack()
-  return prototypes.entity[GUN_TURRET].attack_parameters
-end
-
--- Whatever a gun turret takes (vanilla: the bullet magazines).
-local function is_turret_ammo(item)
-  if item.type ~= "ammo" then return false end
-  for _, category in pairs(gun_turret_attack().ammo_categories or {}) do
-    if category == item.ammo_category.name then return true end
-  end
-  return false
-end
-
 local function is_drone_module(item)
   return item.type == "module"
     and (item.category == MODULE_CATEGORY_SPEED or item.category == MODULE_CATEGORY_EFFICIENCY)
@@ -546,12 +563,10 @@ end
 
 local ACCEPTS_BY_SLOT = {
   [SLOT.FUEL] = is_fuel,
-  [SLOT.AMMO] = is_turret_ammo,
   [SLOT.MODULE] = is_drone_module,
 }
 local REJECT_MESSAGE_BY_SLOT = {
   [SLOT.FUEL] = {"gizmo-message.not-fuel"},
-  [SLOT.AMMO] = {"gizmo-message.not-ammo"},
   [SLOT.MODULE] = {"gizmo-message.not-module"},
 }
 
@@ -566,7 +581,6 @@ end
 -- Whether a drone slot takes items. Locked slots can still be emptied, so nothing put in before
 -- (or by an older version) gets stuck.
 local function is_slot_unlocked(pet, kind, index)
-  if kind == SLOT.AMMO then return has_upgrade(pet, UPGRADE.GUN) end
   if kind == SLOT.MODULE then return index <= unlocked_module_slots(pet) end
   return true
 end
@@ -763,50 +777,89 @@ local function burn_fuel(pet)
   end
 end
 
--- What a gun turret of this force would do with this ammo: the ammo's damage scaled by the
--- force's damage research for the ammo category and for the gun turret, at the turret's fire
--- rate (sped up by shooting speed research) and range.
-local function shot_stats(force, ammo_item)
-  local turret = gun_turret_attack()
-  local ammo_type = ammo_item.get_ammo_type(AMMO_SOURCE)
-  local category = ammo_item.ammo_category.name
-  local multiplier = turret.damage_modifier
-    * (1 + force.get_ammo_damage_modifier(category))
-    * (1 + force.get_turret_attack_modifier(GUN_TURRET))
-
-  local damages = {}
-  for _, trigger in pairs(ammo_type.action or {}) do
-    for _, delivery in pairs(trigger.action_delivery or {}) do
-      for _, effect in pairs(delivery.target_effects or {}) do
-        if effect.type == "damage" then
-          damages[#damages + 1] = {amount = effect.damage.amount * multiplier, type = effect.damage.type}
-        end
-      end
-    end
+-- The best weapon the drone has (WEAPONS), or nil.
+local function current_weapon(pet)
+  for index = #WEAPONS, 1, -1 do
+    if has_upgrade(pet, WEAPONS[index].id) then return WEAPONS[index] end
   end
+  return nil
+end
 
+local function weapon_of_kind(kind)
+  for _, weapon in ipairs(WEAPONS) do
+    if weapon.kind == kind then return weapon end
+  end
+  return nil
+end
+
+-- What the weapon does for this force: its damage scaled by the force's damage research for its
+-- category (and for its turret, if any), at a fire rate sped up by shooting speed research.
+local function weapon_stats(force, weapon)
+  local multiplier = 1 + force.get_ammo_damage_modifier(weapon.category)
+  if weapon.turret then multiplier = multiplier * (1 + force.get_turret_attack_modifier(weapon.turret)) end
   return {
-    damages = damages,
-    cooldown = turret.cooldown * (ammo_type.cooldown_modifier or 1) / (1 + force.get_gun_speed_modifier(category)),
-    range = turret.range * (ammo_type.range_modifier or 1),
+    weapon = weapon,
+    damages = {{amount = weapon.damage * multiplier, type = weapon.damage_type}},
+    splash_damage = weapon.splash_damage and weapon.splash_damage * multiplier,
+    cooldown = weapon.cooldown / (1 + force.get_gun_speed_modifier(weapon.category)),
+    range = weapon.range,
+    range_mode = weapon.range_mode,
   }
 end
 
--- What the top combat robot of this force would do: its beam damage scaled by its damage
--- multiplier and the force's damage research for its ammo category (laser weapons damage),
--- at its fire rate and range.
-local function laser_stats(force)
-  local attack = prototypes.entity[DESTROYER].attack_parameters
-  local category = attack.ammo_categories[1]
-  return {
-    damages = {{
-      amount = LASER_BASE_DAMAGE * attack.damage_modifier * (1 + force.get_ammo_damage_modifier(category)),
-      type = LASER_DAMAGE_TYPE,
-    }},
-    cooldown = attack.cooldown / (1 + force.get_gun_speed_modifier(category)),
-    range = attack.range,
-    range_mode = attack.range_mode,
+-- Damage a hit does to the target after its resistance, worked out as the game does: the flat
+-- decrease first (a hit it fully absorbs still does a little), then the percentage.
+local function damage_after_resistance(target, damage)
+  local resistance = (target.prototype.resistances or {})[damage.type]
+  if not resistance then return damage.amount end
+  local amount = damage.amount - resistance.decrease
+  if amount <= 0 then amount = 1 / (2 - amount) end
+  return amount * (1 - resistance.percent)
+end
+
+-- Made here too, as a save from the same mod version gets no on_configuration_changed.
+local function incoming_missiles()
+  storage.incoming_missiles = storage.incoming_missiles or {}
+  return storage.incoming_missiles
+end
+
+local function incoming_missile_damage(target)
+  local key = target.unit_number
+  local incoming = key and incoming_missiles()[key]
+  if not incoming then return 0 end
+  if game.tick > incoming.expires_tick then
+    incoming_missiles()[key] = nil
+    return 0
+  end
+  return incoming.damage
+end
+
+-- Like a rocket turret on a space platform: no more missiles at a target that the ones already on
+-- their way will kill.
+local function is_doomed(target)
+  return incoming_missile_damage(target) >= target.health
+end
+
+-- Also drops expired records, left by missiles whose target died before they hit, so they do not
+-- pile up in the save.
+local function add_incoming_missile(target, damage)
+  local key = target.unit_number
+  if not key then return end
+  for other_key, incoming in pairs(incoming_missiles()) do
+    if game.tick > incoming.expires_tick then incoming_missiles()[other_key] = nil end
+  end
+  incoming_missiles()[key] = {
+    damage = incoming_missile_damage(target) + damage,
+    expires_tick = game.tick + MISSILE.FLIGHT_TIMEOUT_TICKS,
   }
+end
+
+local function remove_incoming_missile(target, damage)
+  local key = target.unit_number
+  local incoming = key and incoming_missiles()[key]
+  if not incoming then return end
+  incoming.damage = incoming.damage - damage
+  if incoming.damage <= 0 then incoming_missiles()[key] = nil end
 end
 
 -- Offset from the drone's position to one of its hands (HAND.RIGHT or HAND.LEFT), turned with the
@@ -847,20 +900,58 @@ local function fire_laser(drone, character, target, damages)
     name = LASER_BEAM,
     position = drone.position,
     source = drone,
-    source_offset = hand_offset(drone, HAND.LEFT),
+    source_offset = hand_offset(drone, HAND.RIGHT),
     target = target,
     duration = LASER_BEAM_DURATION_TICKS,
   }
   apply_damages(drone, character, target, damages)
 end
 
+-- The missile leaves from the middle of the drawn drone, not a hand. It carries no damage of its
+-- own; it is applied when the missile hits. Until then the target counts it as incoming.
+local function fire_missile(drone, character, target, damages)
+  local surface = drone.surface
+  local position = drone.position
+  local muzzle = {position.x + DRONE_SPRITE_OFFSET[1], position.y + DRONE_SPRITE_OFFSET[2]}
+  surface.create_entity{name = MISSILE.PROJECTILE, position = muzzle, source = drone, cause = character,
+    force = character.force, target = target, speed = MISSILE.SPEED}
+  surface.play_sound{path = MISSILE.SOUND, position = muzzle}
+  add_incoming_missile(target, damage_after_resistance(target, damages[1]))
+end
+
+-- A missile hit: the missile stage's damage, with the firing force's research, on the target, and
+-- its splash on every other enemy around. The character that fired it is the cause.
+script.on_event(defines.events.on_script_trigger_effect, function(event)
+  if event.effect_id ~= MISSILE.HIT_EFFECT then return end
+  local character = event.cause_entity
+  if not (character and character.valid) then return end
+  local force = character.force
+  local stats = weapon_stats(force, weapon_of_kind(WEAPON_KIND.MISSILE))
+  local source = event.source_entity
+  if not (source and source.valid) then source = nil end
+  local target = event.target_entity
+  local center = event.target_position or (target and target.valid and target.position)
+  if target and target.valid then
+    remove_incoming_missile(target, damage_after_resistance(target, stats.damages[1]))
+    apply_damages(source, character, target, stats.damages)
+  end
+  if not center then return end
+  local weapon = stats.weapon
+  local surface = game.get_surface(event.surface_index)
+  for _, entity in pairs(surface.find_entities_filtered{position = center, radius = weapon.splash_radius}) do
+    if entity.valid and entity ~= target and entity.is_entity_with_health and force.is_enemy(entity.force) then
+      entity.damage(stats.splash_damage, force, weapon.damage_type, source, character)
+    end
+  end
+end)
+
 local function orientation_toward(drone, target)
   local from, to = drone.position, target.position
   return orientation_of(to.x - from.x, to.y - from.y)
 end
 
--- Whether the weapon (shot_stats or laser_stats, or nil for none) reaches the target, measured as
--- its range_mode says.
+-- Whether the weapon (weapon_stats, or nil for none) reaches the target, measured as its range_mode
+-- says.
 local function is_in_attack_range(drone, target, weapon)
   if not (weapon and target and target.valid) then return false end
   local from = drone.position
@@ -883,18 +974,19 @@ local function target_rank(pet, target)
   return UNLISTED_RANK
 end
 
--- In reach of either weapon and not ruled out by the priority list.
-local function is_valid_target(pet, drone, target, gun, laser)
-  if not (is_in_attack_range(drone, target, gun) or is_in_attack_range(drone, target, laser)) then
-    return false
-  end
+-- In reach of the weapon and not ruled out by the priority list.
+local function is_valid_target(pet, drone, target, weapon)
+  if not is_in_attack_range(drone, target, weapon) or is_doomed(target) then return false end
   return not (pet.ignore_unlisted and target_rank(pet, target) == UNLISTED_RANK)
 end
 
-local function nearest_enemy_named(drone, force, range, name, is_in_reach)
+-- forces narrows the search to those forces (needed when no name is given).
+local function nearest_enemy_named(drone, force, range, name, is_in_reach, forces)
   local position = drone.position
   local nearest, nearest_distance_sq = nil, math.huge
-  for _, candidate in pairs(drone.surface.find_entities_filtered{position = position, radius = range, name = name}) do
+  local candidates = drone.surface.find_entities_filtered{position = position, radius = range, name = name,
+    force = forces}
+  for _, candidate in pairs(candidates) do
     local is_enemy = candidate.is_entity_with_health and force.is_enemy(candidate.force)
     if is_enemy and is_in_reach(candidate) then
       local distance_sq = (candidate.position.x - position.x) ^ 2 + (candidate.position.y - position.y) ^ 2
@@ -906,13 +998,21 @@ local function nearest_enemy_named(drone, force, range, name, is_in_reach)
   return nearest
 end
 
+local function enemy_forces(force)
+  local names = {}
+  for _, other in pairs(game.forces) do
+    if force.is_enemy(other) then names[#names + 1] = other.name end
+  end
+  return names
+end
+
 -- Gun turret priority rules: the nearest enemy of the first listed kind in range wins; with none
 -- in range, the nearest enemy of any kind, unless unlisted targets are ignored.
 -- Returns the target and its rank, or nil.
-local function find_target(pet, drone, force, gun, laser)
-  local range = math.max(laser and laser.range or 0, gun and gun.range or 0) + TARGET_SEARCH_MARGIN
+local function find_target(pet, drone, force, weapon)
+  local range = weapon.range + TARGET_SEARCH_MARGIN
   local function is_in_reach(target)
-    return is_in_attack_range(drone, target, gun) or is_in_attack_range(drone, target, laser)
+    return is_in_attack_range(drone, target, weapon) and not is_doomed(target)
   end
   for index = 1, PRIORITY_SLOT_COUNT do
     local name = pet.priority_targets[index]
@@ -921,16 +1021,22 @@ local function find_target(pet, drone, force, gun, laser)
   end
   if pet.ignore_unlisted then return nil end
   local target = drone.surface.find_nearest_enemy{position = drone.position, max_distance = range, force = force}
-  if not (target and target.is_entity_with_health and is_in_reach(target)) then return nil end
+  if not target then return nil end
+  if not (target.is_entity_with_health and is_in_reach(target)) then
+    -- The nearest enemy may be out of reach or already doomed by missiles: the nearest one that is
+    -- neither, then.
+    target = nearest_enemy_named(drone, force, range, nil, is_in_reach, enemy_forces(force))
+    if not target then return nil end
+  end
   return target, UNLISTED_RANK
 end
 
 -- Keeps the current target unless a higher-priority one is in range, so the drone does not swing
 -- between equally good enemies.
-local function pick_target(pet, drone, force, gun, laser)
-  local best, best_rank = find_target(pet, drone, force, gun, laser)
+local function pick_target(pet, drone, force, weapon)
+  local best, best_rank = find_target(pet, drone, force, weapon)
   local current = pet.target
-  if is_valid_target(pet, drone, current, gun, laser)
+  if is_valid_target(pet, drone, current, weapon)
     and target_rank(pet, current) <= (best_rank or UNLISTED_RANK) then
     return current
   end
@@ -947,44 +1053,36 @@ end
 
 -- Like a gun turret: picks targets by the priority list, re-checking every RETARGET_DELAY_TICKS
 -- so a more important enemy that comes into range takes over, and turns to face the target before
--- firing. Both weapons share the target; each fires on its own timer once the target is within its
--- range. The gun uses one round of the first magazine per shot, the laser fuel.
+-- firing the best weapon it has. Every shot is paid from the fuel.
 local function try_attack(player, pet, tick)
   local drone = pet.entity
   local character = player.character
-  if not (is_switched_on(pet, SWITCH.ATTACK) and is_powered(pet) and drone and drone.valid and character) then
+  local weapon = current_weapon(pet)
+  if not (weapon and is_switched_on(pet, SWITCH.ATTACK) and is_powered(pet) and drone and drone.valid and character) then
     pet.target = nil
     return
   end
 
-  local ammo = has_upgrade(pet, UPGRADE.GUN) and first_stack(pet.ammo_inventory)
-  local gun = ammo and shot_stats(player.force, ammo.prototype)
-  local laser = has_upgrade(pet, UPGRADE.LASER) and laser_stats(player.force)
-  if not (gun or laser) then
-    pet.target = nil
-    return
-  end
-  if tick >= pet.next_search_tick or not is_valid_target(pet, drone, pet.target, gun, laser) then
+  local stats = weapon_stats(player.force, weapon)
+  if tick >= pet.next_search_tick or not is_valid_target(pet, drone, pet.target, stats) then
     pet.next_search_tick = tick + RETARGET_DELAY_TICKS
-    pet.target = pick_target(pet, drone, player.force, gun, laser)
+    pet.target = pick_target(pet, drone, player.force, stats)
   end
   local target = pet.target
   if not target then return end
   if math.abs(turn_between(pet.facing, orientation_toward(drone, target))) > AIM_TOLERANCE then return end
+  if tick < pet.next_shot_tick or not is_in_attack_range(drone, target, stats) then return end
+  if not try_spend_energy(pet, energy_cost(pet, weapon.shot_energy)) then return end
 
-  -- Speed modules shorten both weapons' cooldowns on top of the force's shooting speed research.
-  local speed_multiplier = 1 + module_effects(pet).speed
-  if gun and tick >= pet.next_shot_tick and is_in_attack_range(drone, target, gun) then
-    fire_gun(drone, character, target, gun.damages)
-    ammo.drain_ammo(1)
-    pet.next_shot_tick = next_ready_tick(pet.next_shot_tick, tick, gun.cooldown / speed_multiplier)
+  if weapon.kind == WEAPON_KIND.LASER then
+    fire_laser(drone, character, target, stats.damages)
+  elseif weapon.kind == WEAPON_KIND.MISSILE then
+    fire_missile(drone, character, target, stats.damages)
+  else
+    fire_gun(drone, character, target, stats.damages)
   end
-  -- The gun may have just killed the target.
-  if laser and tick >= pet.next_laser_tick and is_in_attack_range(drone, target, laser)
-    and try_spend_energy(pet, energy_cost(pet, LASER_SHOT_ENERGY)) then
-    fire_laser(drone, character, target, laser.damages)
-    pet.next_laser_tick = next_ready_tick(pet.next_laser_tick, tick, laser.cooldown / speed_multiplier)
-  end
+  -- Speed modules shorten the cooldown on top of the force's shooting speed research.
+  pet.next_shot_tick = next_ready_tick(pet.next_shot_tick, tick, stats.cooldown / (1 + module_effects(pet).speed))
 end
 
 -- Returns the item stack that places one `prototype` of the given quality if the inventory holds
@@ -1323,7 +1421,6 @@ end
 
 local function inventory_for_slot(player, pet, kind)
   if kind == SLOT.FUEL then return pet.fuel_inventory end
-  if kind == SLOT.AMMO then return pet.ammo_inventory end
   if kind == SLOT.MODULE then return pet.module_inventory end
   return owner_inventory(player)
 end
@@ -1366,7 +1463,7 @@ end
 -- What the window's slots and retrofit rows showed last, so a refresh rewrites only what changed.
 -- Kept with the pet (saved like the window itself) and started afresh with every new window.
 local function new_window_cache()
-  return {upgrades = {}, [SLOT.FUEL] = {}, [SLOT.MODULE] = {}, [SLOT.AMMO] = {}, [SLOT.PLAYER] = {}}
+  return {upgrades = {}, [SLOT.FUEL] = {}, [SLOT.MODULE] = {}, [SLOT.PLAYER] = {}}
 end
 
 -- Shown is what each button showed last (see new_window_cache): only changed slots are rewritten.
@@ -1540,8 +1637,7 @@ local function idle_fuel_seconds(pet)
   return math.floor(energy / (energy_cost(pet, ENERGY_PER_TICK) * TICKS_PER_SECOND))
 end
 
--- Vanilla entity status: grey when switched off, red without fuel, green otherwise. Ammo is
--- optional now that the laser fights without it.
+-- Vanilla entity status: grey when switched off, red without fuel, green otherwise.
 local function status_of(pet)
   if not pet.switches[SWITCH.DRONE] then return "utility/status_inactive", {"gizmo-gui.status-off"} end
   if not is_powered(pet) then return "utility/status_not_working", {"gizmo-gui.status-no-fuel"} end
@@ -1587,13 +1683,12 @@ local function update_window(player, pet)
   sync_slots(supply[SLOT.MODULE][SLOT.MODULE], pet.module_inventory, SLOT.MODULE, shown[SLOT.MODULE], pet)
 
   local attack = section_content(drone_panel, SWITCH.ATTACK)
-  sync_slots(attack[SLOT.AMMO][SLOT.AMMO], pet.ammo_inventory, SLOT.AMMO, shown[SLOT.AMMO], pet)
   local support = section_content(drone_panel, UI.SUPPORT)
 
   -- Every control is always shown; one whose retrofit is not installed yet is greyed out, and so
   -- are the attack and build switches and the resource tools while the whole drone is off.
   local is_on = pet.switches[SWITCH.DRONE]
-  local has_weapon = has_upgrade(pet, UPGRADE.GUN) or has_upgrade(pet, UPGRADE.LASER)
+  local has_weapon = current_weapon(pet) ~= nil
   local is_installed = {
     [SWITCH.DRONE] = true,
     [SWITCH.ATTACK] = has_weapon,
@@ -1689,9 +1784,8 @@ local function open_window(player, pet)
   fuel_bar.style.horizontally_stretchable = true
   add_supply_row(supply, SLOT.MODULE, MODULE_SLOT_COUNT)
 
-  -- Combat: gun and laser, their ammo and what to shoot first.
+  -- Combat: what the weapon shoots first.
   local attack = add_section(drone_panel, SWITCH.ATTACK, {"gizmo-gui.combat"}, SWITCH.ATTACK)
-  add_supply_row(attack, SLOT.AMMO, AMMO_SLOT_COUNT)
   attack.add{type = "label", caption = {"gui-turret.priority-list"}, tooltip = {"gui-turret.priority-list-description"}}
   local priority_table = attack.add{type = "table", name = UI.PRIORITY_TABLE, column_count = PRIORITY_SLOT_COUNT,
     style = "slot_table"}
@@ -1835,8 +1929,6 @@ local function quick_move(player, pet, kind, slot)
   end
   if is_fuel(slot.prototype) then
     move_stack(slot, pet.fuel_inventory)
-  elseif is_turret_ammo(slot.prototype) then
-    if has_upgrade(pet, UPGRADE.GUN) then move_stack(slot, pet.ammo_inventory) end
   elseif is_drone_module(slot.prototype) then
     insert_modules(slot, pet.module_inventory, unlocked_module_slots(pet))
   end

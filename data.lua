@@ -85,8 +85,19 @@ local function empty_slot_sprite(name, file_name)
   }
 end
 
--- The laser looks and sounds like the destroyer's electric beam, as it fires the destroyer's
--- attack. The beam is only a picture: control.lua applies the damage, so its own action is removed.
+-- The missile stage flies the rocket launcher's rocket with its explosion and scorch mark, but no
+-- damage: the hit is reported to control.lua (on_script_trigger_effect), which applies it.
+local missile = table.deepcopy(data.raw["projectile"]["rocket"])
+missile.name = "gizmo-missile"
+local missile_effects = {}
+for _, effect in pairs(missile.action.action_delivery.target_effects) do
+  if effect.type ~= "damage" then missile_effects[#missile_effects + 1] = effect end
+end
+missile_effects[#missile_effects + 1] = {type = "script", effect_id = "gizmo-missile-hit"}
+missile.action.action_delivery.target_effects = missile_effects
+
+-- The laser stage looks and sounds like the destroyer's electric beam. The beam is only a picture:
+-- control.lua applies the damage, so its own action is removed.
 local laser_beam = table.deepcopy(data.raw["beam"]["electric-beam"])
 laser_beam.name = "gizmo-laser-beam"
 laser_beam.action = nil
@@ -178,8 +189,10 @@ data:extend({
   {type = "sound", name = "gizmo-resource-delete", category = "game-effect",
     filename = "__core__/sound/deconstruct-large.ogg", volume = 0.7},
   laser_beam,
+  missile,
+  {type = "sound", name = "gizmo-missile-launch", category = "weapon",
+    filename = "__base__/sound/fight/rocket-launcher.ogg", volume = 0.7},
   empty_slot_sprite("gizmo-empty-fuel-slot", "empty-fuel-slot"),
-  empty_slot_sprite("gizmo-empty-ammo-slot", "empty-ammo-slot"),
   empty_slot_sprite("gizmo-empty-module-slot", "empty-module-slot"),
 })
 data:extend(task_beams)
