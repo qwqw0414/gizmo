@@ -178,6 +178,7 @@ local UPGRADE = {
   MODULES_2 = "modules-2",
   RESOURCES = "resources",
   LIGHT = "light",
+  LIGHT_2 = "light-2",
   REACTOR = "reactor",
 }
 -- Listed in this order in the window: by when the vanilla tech tree lets the player make the
@@ -189,18 +190,21 @@ local UPGRADES = {
   {id = scanner.UPGRADE, item = "radar", count = 5},
   {id = repair_arm.UPGRADE, item = "repair-pack", count = 50},
   {id = UPGRADE.MODULES_1, item = "advanced-circuit", count = 10, module_slots = 2},
+  {id = UPGRADE.LIGHT_2, item = "advanced-circuit", count = 10, requires = UPGRADE.LIGHT},
   {id = UPGRADE.MODULES_2, item = "processing-unit", count = 10, module_slots = 2, requires = UPGRADE.MODULES_1},
   {id = UPGRADE.LASER, item = "laser-turret", count = 1},
   {id = UPGRADE.RESOURCES, item = "processing-unit", count = 50},
   {id = UPGRADE.REACTOR, item = "fission-reactor-equipment", count = 1},
 }
 -- Light around the drone, as bright and wide as a small lamp (size 40 tiles, intensity 0.9; the
--- light_medium sprite is 300 px) and, like a lamp, only once it gets dark.
+-- light_medium sprite is 300 px) and, like a lamp, only once it gets dark. The Mk2 upgrade makes
+-- it MK2_FACTOR times as wide and as bright.
 local DRONE_LIGHT = {
   SPRITE = "utility/light_medium",
   SCALE = 40 * 32 / 300,
   INTENSITY = 0.9,
   MINIMUM_DARKNESS = 0.3,
+  MK2_FACTOR = 1.5,
 }
 -- Tags on the window's elements, telling the event handlers what an element is. SLOT and
 -- SLOT_INDEX mark slot buttons with the inventory they show and their index in it.
@@ -668,26 +672,36 @@ local function update_fuel_icon(player, pet)
   if is_dry then player.play_sound{path = FUEL_ICON.SOUND} end
 end
 
--- Keeps the light on while it is installed, switched on and powered. The light is attached to the
--- drone, so it goes away with it.
+-- Keeps the light on while it is installed, switched on and powered, at the strength of the
+-- installed stage. The light is attached to the drone, so it goes away with it.
 local function update_light(pet)
   local drone = pet.entity
   local is_wanted = has_upgrade(pet, UPGRADE.LIGHT) and is_switched_on(pet, SWITCH.LIGHT) and is_powered(pet)
     and drone and drone.valid
   local has_light = pet.light and pet.light.valid
-  if is_wanted and not has_light then
-    pet.light = rendering.draw_light{
-      sprite = DRONE_LIGHT.SPRITE,
-      scale = DRONE_LIGHT.SCALE,
-      intensity = DRONE_LIGHT.INTENSITY,
-      minimum_darkness = DRONE_LIGHT.MINIMUM_DARKNESS,
-      target = drone,
-      surface = drone.surface,
-    }
-  elseif not is_wanted and has_light then
-    pet.light.destroy()
+  if not is_wanted then
+    if has_light then pet.light.destroy() end
     pet.light = nil
+    return
   end
+  local factor = has_upgrade(pet, UPGRADE.LIGHT_2) and DRONE_LIGHT.MK2_FACTOR or 1
+  local scale = DRONE_LIGHT.SCALE * factor
+  if has_light then
+    -- Installing Mk2 while the light is on brightens it in place.
+    if pet.light.scale ~= scale then
+      pet.light.scale = scale
+      pet.light.intensity = DRONE_LIGHT.INTENSITY * factor
+    end
+    return
+  end
+  pet.light = rendering.draw_light{
+    sprite = DRONE_LIGHT.SPRITE,
+    scale = scale,
+    intensity = DRONE_LIGHT.INTENSITY * factor,
+    minimum_darkness = DRONE_LIGHT.MINIMUM_DARKNESS,
+    target = drone,
+    surface = drone.surface,
+  }
 end
 
 local function remove_addon_effect(pet)
