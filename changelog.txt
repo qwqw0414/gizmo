@@ -1,4 +1,13 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.0.3
+Date: 13. 12. 2026
+  Graphics:
+    - Gizmo has its own pastel lavender drone sprite in 64 facings, replacing the spidertron torso.
+    - Gun fire leaves from the drone's right hand; the prism cannon and work beams from its left hand.
+    - Research and work effects and the fuel icon are centred on and sized to the new drone.
+  Info:
+    - New thumbnail.
+---------------------------------------------------------------------------------------------------
 Version: 1.0.2
 Date: 12. 12. 2026
   Features:
