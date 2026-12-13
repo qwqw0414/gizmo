@@ -7,6 +7,10 @@ A pet drone that follows you around. Fuel it and research upgrades from its wind
 - Factorio 2.1
 - Space Age: 선택 (Optional). 있으면 Gleba 열매 이펙트와 테슬라 빔 연출이 추가됩니다.
 
+![기즈모 드론](screenshots/drone.png)
+
+![기즈모 창](screenshots/window.png)
+
 ## 사용법
 
 - 모든 플레이어 곁에 기즈모가 자동으로 나타나 따라다닙니다.
