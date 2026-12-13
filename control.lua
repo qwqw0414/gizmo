@@ -56,7 +56,7 @@ local PRIORITY_TARGET_FILTERS = {
   {filter = "hidden", invert = true, mode = "and"},
 }
 local GUNSHOT_SOUND = "gizmo-gunshot"
--- Spidertron sounds (data.lua), as the drone wears its body: its door opening for the window, its
+-- Spidertron sounds (data.lua), which suit a small mech: its door opening for the window, its
 -- power-up for an installed retrofit.
 local DRONE_SOUND = {OPEN = "gizmo-open", INSTALL = "gizmo-install"}
 local GUNSHOT_MUZZLE_EFFECT = "explosion-gunshot-small"
@@ -226,23 +226,24 @@ local RESOURCE_REACTION = {
 -- Effects around the drone's body, faded in and out: the Gleba fruit buff visuals (data.lua, Space
 -- Age only). INSTALL (yumako glow) greets an installed retrofit, ACTION (jellynut swirl) shows the
 -- drone getting work done. Each has a half behind the body and one in front. FRAMES_PER_TICK
--- (render speed 1 x prototype speed 0.5) starts the animations at their first frame.
+-- (render speed 1 x prototype speed 0.5) starts the animations at their first frame. Centred on
+-- the drawn drone and scaled to its size (about 1.9 tiles across, data.lua).
 local ADDON_FX = {
   TICKS = 90,
   FADE_IN_TICKS = 10,
   FADE_OUT_TICKS = 30,
   FRAMES_PER_TICK = 0.5,
-  OFFSET = {0, -0.9},
+  OFFSET = DRONE_SPRITE_OFFSET,
   INSTALL = "install",
   ACTION = "action",
   LAYERS = {
     install = {
-      {animation = "gizmo-fx-yumako-back", render_layer = "smoke", scale = 0.8},
-      {animation = "gizmo-fx-yumako-front", render_layer = "air-entity-info-icon", scale = 0.8},
+      {animation = "gizmo-fx-yumako-back", render_layer = "smoke", scale = 1.2},
+      {animation = "gizmo-fx-yumako-front", render_layer = "air-entity-info-icon", scale = 1.2},
     },
     action = {
-      {animation = "gizmo-fx-jellynut-back", render_layer = "smoke", scale = 0.7},
-      {animation = "gizmo-fx-jellynut-front", render_layer = "air-entity-info-icon", scale = 0.7},
+      {animation = "gizmo-fx-jellynut-back", render_layer = "smoke", scale = 1.1},
+      {animation = "gizmo-fx-jellynut-front", render_layer = "air-entity-info-icon", scale = 1.1},
     },
   },
 }
@@ -626,7 +627,8 @@ end
 local FUEL_ICON = {
   SPRITE = "utility/fuel_icon",
   SCALE = 0.5,
-  OFFSET = {0, -1.3},
+  -- Over the middle of the drawn drone, as the game centres it on a car.
+  OFFSET = DRONE_SPRITE_OFFSET,
   BLINK_TICKS = 30,
   RENDER_LAYER = "air-entity-info-icon",
   SOUND = "gizmo-power-down",
