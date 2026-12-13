@@ -23,6 +23,17 @@ local DIRECTION_COUNT = 64
 local AIM_TOLERANCE = 1 / DIRECTION_COUNT
 -- Must match FLYING_HEIGHT in data.lua so shots start at the drawn drone, not its ground spot.
 local DRONE_SPRITE_OFFSET = {0, -1}
+-- The drawn hands, in tiles from the drawn centre: across to the drone's own right (negative for
+-- left), forward along its facing, and down the screen as they hang below the body. The gun pod is
+-- the right hand and the beam emitter the left, as in the sprite sheet (data.lua); the gun's
+-- barrel reaches further forward than the emitter, so its muzzle sits further along the facing.
+-- The view looks down at about 45 degrees, so distances along the screen's y axis show at
+-- Y_FORESHORTENING.
+local HAND = {
+  RIGHT = {across = 0.75, forward = 0.55, down = 0.24},
+  LEFT = {across = -0.75, forward = 0.22, down = 0.45},
+  Y_FORESHORTENING = 0.7,
+}
 
 local FUEL_SLOT_COUNT = 3
 local AMMO_SLOT_COUNT = 2
@@ -784,9 +795,17 @@ local function laser_stats(force)
   }
 end
 
-local function muzzle_position(drone)
-  local position = drone.position
-  return {position.x + DRONE_SPRITE_OFFSET[1], position.y + DRONE_SPRITE_OFFSET[2]}
+-- Offset from the drone's position to one of its hands (HAND.RIGHT or HAND.LEFT), turned with the
+-- facing the drone shows, so shots and beams leave from the hand that is drawn there.
+local function hand_offset(drone, hand)
+  local angle = (drone.graphics_variation - 1) / DIRECTION_COUNT * TWO_PI
+  local forward_x, forward_y = math.sin(angle), -math.cos(angle)
+  local right_x, right_y = math.cos(angle), math.sin(angle)
+  local local_y = (right_y * hand.across + forward_y * hand.forward) * HAND.Y_FORESHORTENING
+  return {
+    DRONE_SPRITE_OFFSET[1] + right_x * hand.across + forward_x * hand.forward,
+    DRONE_SPRITE_OFFSET[2] + local_y + hand.down,
+  }
 end
 
 -- The character is the cause so kills count for the player.
@@ -799,7 +818,8 @@ end
 
 local function fire_gun(drone, character, target, damages)
   local surface = drone.surface
-  local muzzle = muzzle_position(drone)
+  local position, offset = drone.position, hand_offset(drone, HAND.RIGHT)
+  local muzzle = {position.x + offset[1], position.y + offset[2]}
   -- The muzzle flash is a rotated explosion, so it needs a target to face.
   surface.create_entity{name = GUNSHOT_MUZZLE_EFFECT, position = muzzle, target = target}
   surface.create_entity{name = GUNSHOT_HIT_EFFECT, position = target.position}
@@ -813,7 +833,7 @@ local function fire_laser(drone, character, target, damages)
     name = LASER_BEAM,
     position = drone.position,
     source = drone,
-    source_offset = DRONE_SPRITE_OFFSET,
+    source_offset = hand_offset(drone, HAND.LEFT),
     target = target,
     duration = LASER_BEAM_DURATION_TICKS,
   }
@@ -1097,7 +1117,7 @@ local function fire_task_beam(drone, position, beam_name, duration)
     name = beam_name,
     position = drone.position,
     source = drone,
-    source_offset = DRONE_SPRITE_OFFSET,
+    source_offset = hand_offset(drone, HAND.LEFT),
     target_position = position,
     duration = duration or BUILD_BEAM_DURATION_TICKS,
   }
