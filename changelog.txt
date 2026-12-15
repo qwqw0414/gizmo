@@ -1,4 +1,13 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.0.7
+Date: 15. 12. 2026
+  Graphics:
+    - Gizmo is redrawn after its new concept art: plum armour, cream belly and violet lights.
+    - Cleaner sprite edges, without the light grey rim.
+    - New thumbnail.
+  Bugfixes:
+    - The gun's muzzle flash shows over the middle of the drone instead of above or behind it.
+---------------------------------------------------------------------------------------------------
 Version: 1.0.6
 Date: 15. 12. 2026
   Graphics:
