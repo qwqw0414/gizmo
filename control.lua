@@ -59,7 +59,7 @@ local GUNSHOT_SOUND = "gizmo-gunshot"
 -- Spidertron sounds (data.lua), which suit a small mech: its door opening for the window, its
 -- power-up for an installed retrofit.
 local DRONE_SOUND = {OPEN = "gizmo-open", INSTALL = "gizmo-install"}
-local GUNSHOT_MUZZLE_EFFECT = "explosion-gunshot-small"
+local GUNSHOT_MUZZLE_EFFECT = "gizmo-gunshot-muzzle"
 local GUNSHOT_HIT_EFFECT = "explosion-hit"
 
 local LASER_BEAM = "gizmo-laser-beam"

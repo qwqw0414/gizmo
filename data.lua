@@ -90,6 +90,14 @@ end
 missile_effects[#missile_effects + 1] = {type = "script", effect_id = "gizmo-missile-hit"}
 missile.action.action_delivery.target_effects = missile_effects
 
+-- The gun's muzzle flash: the turret's small gunshot, drawn where control.lua puts it (the middle
+-- of the lifted drone) instead of the default explosion height of 1 tile above that, and over the
+-- drone's body rather than hidden under it (explosions draw below air-object by default).
+local gunshot_muzzle = table.deepcopy(data.raw["explosion"]["explosion-gunshot-small"])
+gunshot_muzzle.name = "gizmo-gunshot-muzzle"
+gunshot_muzzle.height = 0
+gunshot_muzzle.render_layer = "air-entity-info-icon"
+
 -- The laser stage looks and sounds like the destroyer's electric beam. The beam is only a picture:
 -- control.lua applies the damage, so its own action is removed.
 local laser_beam = table.deepcopy(data.raw["beam"]["electric-beam"])
@@ -186,6 +194,7 @@ data:extend({
     filename = "__core__/sound/deconstruct-large.ogg", volume = 0.7},
   laser_beam,
   missile,
+  gunshot_muzzle,
   {type = "sound", name = "gizmo-missile-launch", category = "weapon",
     filename = "__base__/sound/fight/rocket-launcher.ogg", volume = 0.7},
   empty_slot_sprite("gizmo-empty-fuel-slot", "empty-fuel-slot"),
