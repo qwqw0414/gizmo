@@ -17,25 +17,16 @@ local SNAP_DISTANCE = 40
 local FACING_MIN_STEP = 0.005
 -- Most the body turns per tick (orientation, 1 = full circle): half a turn takes 25 ticks.
 local TURN_SPEED = 0.02
--- Must match the number of pictures defined in data.lua.
-local DIRECTION_COUNT = 64
--- The drone holds fire until it faces its target this closely (one sprite frame).
-local AIM_TOLERANCE = 1 / DIRECTION_COUNT
--- Must match FLYING_HEIGHT in data.lua so shots start at the drawn drone, not its ground spot.
+-- The drone's pictures come in two blocks of FACING_COUNT, in the order of PICTURE_BLOCKS in
+-- data.lua: powered (fans spinning) while it is switched on and has power, otherwise unpowered.
+-- Each block starts facing north and turns clockwise.
+local FACING_COUNT = 16
+local PICTURE_BLOCK = {POWERED = 0, UNPOWERED = FACING_COUNT}
+-- The drone holds fire until it faces its target this closely.
+local AIM_TOLERANCE = 1 / 64
+-- Must match FLYING_HEIGHT in data.lua: shots and beams leave from the middle of the drawn drone,
+-- not its ground spot.
 local DRONE_SPRITE_OFFSET = {0, -1}
--- The drawn hands, in tiles from the drawn centre: across to the drone's own right (negative for
--- left), forward along its facing, and down the screen as they hang below the body. Gunfire and
--- the laser leave from the right hand, the gun pod in the sprite sheet (data.lua), missiles from
--- the middle of the body; work beams (building, repair, resource work) from the left hand, the
--- beam emitter. The gun's barrel reaches further forward
--- than the emitter, so its muzzle sits further along the facing.
--- The view looks down at about 45 degrees, so distances along the screen's y axis show at
--- Y_FORESHORTENING.
-local HAND = {
-  RIGHT = {across = 0.75, forward = 0.55, down = 0.24},
-  LEFT = {across = -0.75, forward = 0.22, down = 0.45},
-  Y_FORESHORTENING = 0.7,
-}
 
 local FUEL_SLOT_COUNT = 3
 -- All slots the window shows; upgrades unlock them two at a time.
@@ -202,7 +193,7 @@ local UPGRADES = {
 -- it has. No ammo: every shot is paid from the fuel (shot_energy, J). damage (per hit), cooldown
 -- (ticks) and range are before research; the force's damage and shooting speed research for
 -- `category` apply as on vanilla weapons of that category, and for `turret` that turret's damage
--- research too. kind picks the effect: gunfire from the right hand, a beam from the left, or a
+-- research too. kind picks the effect: gunfire, a laser beam, or a
 -- missile that also hits enemies within splash_radius of the target for splash_damage.
 -- Stages 1 and 2 match the gun turret with firearm and piercing rounds (10 shots a second, range
 -- 18). The laser does 120 damage a second that no biter resists, the missile 300 plus its splash.
@@ -443,8 +434,8 @@ local function turn_between(from, to)
 end
 
 -- Sheet frames start facing north and go clockwise; variations are 1-based.
-local function variation_of(orientation)
-  return math.floor(orientation * DIRECTION_COUNT + 0.5) % DIRECTION_COUNT + 1
+local function variation_of(orientation, block)
+  return block + math.floor(orientation * FACING_COUNT + 0.5) % FACING_COUNT + 1
 end
 
 local function spawn_drone(pet, player, character)
@@ -453,7 +444,6 @@ local function spawn_drone(pet, player, character)
     name = DRONE_NAME,
     position = position,
     force = player.force,
-    color = player.color,
   }
   if not entity then
     log("create_entity failed [player]=[" .. player.index .. "] [surface]=[" .. character.surface.name .. "]")
@@ -862,19 +852,6 @@ local function remove_incoming_missile(target, damage)
   if incoming.damage <= 0 then incoming_missiles()[key] = nil end
 end
 
--- Offset from the drone's position to one of its hands (HAND.RIGHT or HAND.LEFT), turned with the
--- facing the drone shows, so shots and beams leave from the hand that is drawn there.
-local function hand_offset(drone, hand)
-  local angle = (drone.graphics_variation - 1) / DIRECTION_COUNT * TWO_PI
-  local forward_x, forward_y = math.sin(angle), -math.cos(angle)
-  local right_x, right_y = math.cos(angle), math.sin(angle)
-  local local_y = (right_y * hand.across + forward_y * hand.forward) * HAND.Y_FORESHORTENING
-  return {
-    DRONE_SPRITE_OFFSET[1] + right_x * hand.across + forward_x * hand.forward,
-    DRONE_SPRITE_OFFSET[2] + local_y + hand.down,
-  }
-end
-
 -- The character is the cause so kills count for the player.
 local function apply_damages(drone, character, target, damages)
   for _, damage in pairs(damages) do
@@ -885,8 +862,8 @@ end
 
 local function fire_gun(drone, character, target, damages)
   local surface = drone.surface
-  local position, offset = drone.position, hand_offset(drone, HAND.RIGHT)
-  local muzzle = {position.x + offset[1], position.y + offset[2]}
+  local position = drone.position
+  local muzzle = {position.x + DRONE_SPRITE_OFFSET[1], position.y + DRONE_SPRITE_OFFSET[2]}
   -- The muzzle flash is a rotated explosion, so it needs a target to face.
   surface.create_entity{name = GUNSHOT_MUZZLE_EFFECT, position = muzzle, target = target}
   surface.create_entity{name = GUNSHOT_HIT_EFFECT, position = target.position}
@@ -900,14 +877,14 @@ local function fire_laser(drone, character, target, damages)
     name = LASER_BEAM,
     position = drone.position,
     source = drone,
-    source_offset = hand_offset(drone, HAND.RIGHT),
+    source_offset = DRONE_SPRITE_OFFSET,
     target = target,
     duration = LASER_BEAM_DURATION_TICKS,
   }
   apply_damages(drone, character, target, damages)
 end
 
--- The missile leaves from the middle of the drawn drone, not a hand. It carries no damage of its
+-- The missile leaves from the middle of the drawn drone. It carries no damage of its
 -- own; it is applied when the missile hits. Until then the target counts it as incoming.
 local function fire_missile(drone, character, target, damages)
   local surface = drone.surface
@@ -1229,7 +1206,7 @@ local function fire_task_beam(drone, position, beam_name, duration)
     name = beam_name,
     position = drone.position,
     source = drone,
-    source_offset = hand_offset(drone, HAND.LEFT),
+    source_offset = DRONE_SPRITE_OFFSET,
     target_position = position,
     duration = duration or BUILD_BEAM_DURATION_TICKS,
   }
@@ -1319,11 +1296,16 @@ local function try_auto_build(player, pet, tick)
   pet.next_build_tick = next_ready_tick(pet.next_build_tick, tick, BUILD_INTERVAL_TICKS / (1 + module_effects(pet).speed))
 end
 
+local function picture_block(pet)
+  if pet.switches[SWITCH.DRONE] and is_powered(pet) then return PICTURE_BLOCK.POWERED end
+  return PICTURE_BLOCK.UNPOWERED
+end
+
 -- Turns the body at a limited speed toward the target while fighting, otherwise toward the
 -- current job or the direction of travel. Speed modules turn it faster too, so aiming does not
 -- hold back the quicker attacks and jobs.
-local function show_facing(drone, facing)
-  local variation = variation_of(facing)
+local function show_facing(drone, facing, block)
+  local variation = variation_of(facing, block)
   if drone.graphics_variation ~= variation then
     drone.graphics_variation = variation
   end
@@ -1332,11 +1314,12 @@ end
 local function turn_drone(pet)
   local drone = pet.entity
   if not (drone and drone.valid) then return end
+  local block = picture_block(pet)
   -- A reaction spin overrides turning: a full turn at an even pace.
   if (pet.spin_ticks_left or 0) > 0 then
     pet.spin_ticks_left = pet.spin_ticks_left - 1
     pet.facing = (pet.facing + 1 / RESOURCE_REACTION.SPIN_TICKS) % 1
-    show_facing(drone, pet.facing)
+    show_facing(drone, pet.facing, block)
     return
   end
   local wanted = pet.heading
@@ -1351,7 +1334,7 @@ local function turn_drone(pet)
   local max_turn = TURN_SPEED * (1 + module_effects(pet).speed)
   pet.facing = (pet.facing + math.max(-max_turn, math.min(max_turn, turn))) % 1
 
-  show_facing(drone, pet.facing)
+  show_facing(drone, pet.facing, block)
 end
 
 local function warn(player, message)
@@ -2026,13 +2009,6 @@ script.on_event(defines.events.on_player_main_inventory_changed, function(event)
   local pet = storage.pets[event.player_index]
   if not pet then return end
   update_window(game.get_player(event.player_index), pet)
-end)
-
--- Spawning already copies the colour; this keeps a living drone in step with /color.
-script.on_event(defines.events.on_player_color_changed, function(event)
-  local pet = storage.pets[event.player_index]
-  if not (pet and pet.entity and pet.entity.valid) then return end
-  pet.entity.color = game.get_player(event.player_index).color
 end)
 
 script.on_event(defines.events.on_player_selected_area, resource_tools.on_selected_area)

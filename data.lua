@@ -1,25 +1,25 @@
 local util = require("util")
 
--- The drone's own sheets: 64 facings in rows of 8, frame 0 facing north and then turning
--- clockwise; control.lua picks the frame through graphics_variation. The shadow sheet is the same
--- silhouette in black, like vanilla shadow sheets (the game sets how dark shadows are). The
--- paint is grey in the main sheet and white in the mask sheet, which takes the owner's colour
--- (control.lua sets the drone's color to the player's), like the spidertron's mask.
-local DRONE_SHEET = "__gizmo__/graphics/drone.png"
-local DRONE_MASK_SHEET = "__gizmo__/graphics/drone-mask.png"
-local DRONE_SHADOW_SHEET = "__gizmo__/graphics/drone-shadow.png"
-local FRAME_SIZE = 128
--- The drone is about 100 px across in its frame, so about 1.9 tiles in game.
-local SPRITE_SCALE = 0.6
-local SHEET_COLUMNS = 8
-local DIRECTION_COUNT = 64
+-- The drone's own sheets: 16 facings in rows of 4, frame 0 facing north and then turning
+-- clockwise; control.lua picks the picture through graphics_variation. Powered, the fans are drawn
+-- spinning (motion blurred); the "-off" sheet is the same drone switched off or out of fuel, its
+-- lights dark and fans still. Each has a shadow sheet: the silhouette in black, like vanilla (the
+-- game sets how dark shadows are). The pictures come in blocks, one picture per frame, in the
+-- order below; control.lua's PICTURE_BLOCKS must match it.
+local PICTURE_BLOCKS = {"drone", "drone-off"}
+local FRAME_SIZE = 144
+local SHEET_COLUMNS = 4
+local FRAME_COUNT = 16
+-- The drone is about 132 px across in its frame (2 tiles at scale 0.5); drawn at 0.95 of that,
+-- so about 1.95 tiles.
+local SPRITE_SCALE = 0.5 * 0.95
 -- Drawn one tile above its position so it looks airborne while the shadow stays on the ground.
 local FLYING_HEIGHT = 1
 -- The game's sun casts shadows to the right.
 local SHADOW_SHIFT = {0.5, 0}
 local ICON = "__base__/graphics/icons/spidertron.png"
 -- Covers the lifted drone (about 1.9 tiles across, centred 1 tile up).
-local SELECTION_BOX = {{-0.95, -1.95}, {0.95, -0.05}}
+local SELECTION_BOX = {{-0.9, -1.9}, {0.9, -0.1}}
 -- Above the default (50) so the drone wins the click when it hovers over a building.
 local SELECTION_PRIORITY = 60
 
@@ -34,9 +34,9 @@ for index = 1, GUNSHOT_SOUND_FILE_COUNT do
   }
 end
 
-local function sheet_layer(filename, frame_index, shift)
+local function sheet_layer(sheet, suffix, frame_index, shift)
   return {
-    filename = filename,
+    filename = "__gizmo__/graphics/" .. sheet .. suffix .. ".png",
     priority = "high",
     width = FRAME_SIZE,
     height = FRAME_SIZE,
@@ -52,17 +52,11 @@ local function shadow(layer)
   return layer
 end
 
-local function tinted(layer)
-  layer.apply_runtime_tint = true
-  return layer
-end
-
-local function drone_picture(direction_index)
+local function drone_picture(sheet, frame_index)
   return {
     layers = {
-      shadow(sheet_layer(DRONE_SHADOW_SHEET, direction_index, SHADOW_SHIFT)),
-      sheet_layer(DRONE_SHEET, direction_index, {0, -FLYING_HEIGHT}),
-      tinted(sheet_layer(DRONE_MASK_SHEET, direction_index, {0, -FLYING_HEIGHT})),
+      shadow(sheet_layer(sheet, "-shadow", frame_index, SHADOW_SHIFT)),
+      sheet_layer(sheet, "", frame_index, {0, -FLYING_HEIGHT}),
     },
   }
 end
@@ -139,8 +133,10 @@ for _, source in ipairs(TASK_BEAM_SOURCES) do
 end
 
 local pictures = {}
-for direction_index = 0, DIRECTION_COUNT - 1 do
-  pictures[#pictures + 1] = drone_picture(direction_index)
+for _, sheet in ipairs(PICTURE_BLOCKS) do
+  for frame_index = 0, FRAME_COUNT - 1 do
+    pictures[#pictures + 1] = drone_picture(sheet, frame_index)
+  end
 end
 
 data:extend({
