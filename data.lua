@@ -69,11 +69,20 @@ local function empty_slot_sprite(name, file_name)
   }
 end
 
--- The laser looks and sounds like the destroyer's electric beam. The beam is only a picture:
--- control.lua applies the damage, so its own action is removed.
-local laser_beam = table.deepcopy(data.raw["beam"]["electric-beam"])
-laser_beam.name = "gizmo-laser-beam"
-laser_beam.action = nil
+-- The weapon stages' beams (WEAPONS in control.lua) look and sound like the vanilla ones: Mk1 the
+-- laser turret's, Mk2 and Mk3 the destroyer's electric beam. They are only pictures: control.lua
+-- applies the damage, so their own actions are removed.
+local WEAPON_BEAM_SOURCES = {
+  {name = "gizmo-laser-turret-beam", base = "laser-beam"},
+  {name = "gizmo-laser-beam", base = "electric-beam"},
+}
+local weapon_beams = {}
+for _, source in ipairs(WEAPON_BEAM_SOURCES) do
+  local beam = table.deepcopy(data.raw["beam"][source.base])
+  beam.name = source.name
+  beam.action = nil
+  weapon_beams[#weapon_beams + 1] = beam
+end
 
 -- Construction beams, pictures only. The destroyer's electric beam (the silent variant, as jobs
 -- repeat quickly) has a cyan picture, which a tint can only darken, never redden: deconstruction
@@ -176,11 +185,11 @@ data:extend({
   }},
   {type = "sound", name = "gizmo-resource-delete", category = "game-effect",
     filename = "__core__/sound/deconstruct-large.ogg", volume = 0.7},
-  laser_beam,
   empty_slot_sprite("gizmo-empty-fuel-slot", "empty-fuel-slot"),
   empty_slot_sprite("gizmo-empty-module-slot", "empty-module-slot"),
 })
 data:extend(task_beams)
+data:extend(weapon_beams)
 
 -- Repair arm: the construction robot's repair sparks and repair sound, on the building repaired.
 local construction_robot = data.raw["construction-robot"]["construction-robot"]

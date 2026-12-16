@@ -68,8 +68,6 @@ local PRIORITY_TARGET_FILTERS = {
 -- power-up for an installed retrofit.
 local DRONE_SOUND = {OPEN = "gizmo-open", INSTALL = "gizmo-install"}
 
-local LASER_BEAM = "gizmo-laser-beam"
-local LASER_BEAM_DURATION_TICKS = 20
 -- Entity searches go by the target's centre, so they look this much further for a big target whose
 -- edge is in range: the corner of the vanilla spawner's box (half-size 2.2) is 3.11 from centre.
 local TARGET_SEARCH_MARGIN = 3.2
@@ -161,6 +159,8 @@ local UPGRADE_TEXT = {WIDTH = 240, DESCRIPTION_COLOR = {0.75, 0.75, 0.75}}
 -- With the reactor installed every energy cost is free: fuel is no longer needed.
 local UPGRADE = {
   LASER = "laser",
+  LASER_2 = "laser-2",
+  LASER_3 = "laser-3",
   BUILD = "build",
   MODULES_1 = "modules-1",
   MODULES_2 = "modules-2",
@@ -172,7 +172,9 @@ local UPGRADE = {
 -- Rows are listed in this order in the window: by when the vanilla tech tree lets the player make
 -- the item (plates, electronic circuits, advanced circuits, processing units, uranium-235).
 local UPGRADES = {
-  {id = UPGRADE.LASER, item = "steel-plate", count = 100},
+  {id = UPGRADE.LASER, item = "steel-plate", count = 50},
+  {id = UPGRADE.LASER_2, item = "advanced-circuit", count = 100, requires = UPGRADE.LASER},
+  {id = UPGRADE.LASER_3, item = "processing-unit", count = 100, requires = UPGRADE.LASER_2},
   {id = UPGRADE.LIGHT, item = "electronic-circuit", count = 10},
   {id = UPGRADE.LIGHT_2, item = "advanced-circuit", count = 10, requires = UPGRADE.LIGHT},
   {id = scanner.UPGRADE, item = "electronic-circuit", count = 50},
@@ -183,13 +185,27 @@ local UPGRADES = {
   {id = UPGRADE.RESOURCES, item = "processing-unit", count = 1000},
   {id = UPGRADE.REACTOR, item = "uranium-235", count = 100},
 }
--- The drone's only weapon, the laser of the UPGRADE.LASER upgrade. No ammo: every shot is paid from
--- the fuel (shot_energy, J). damage (per hit), cooldown (ticks) and range are before research; the
--- force's laser damage and shooting speed research apply as on vanilla laser weapons. The range
--- reaches the nearest edge of the target's bounding box, as the destroyer's does. 120 damage a
--- second that no biter resists, at about 13 kJ of fuel per damage.
-local LASER = {category = "laser", damage = 30, damage_type = "electric", cooldown = 15, range = 20,
-  shot_energy = 400000}
+-- The drone's weapon, one per stage of the laser upgrade; the highest installed stage fires. No
+-- ammo: every shot is paid from the fuel (shot_energy, J). damage (per hit), cooldown (ticks) and
+-- range are before research; the force's damage and shooting speed research for the category
+-- apply as on the vanilla weapon. The range reaches the nearest edge of the target's bounding box.
+-- beam: picture only (data.lua), shown for beam_ticks; the damage is applied by script.
+-- has_second_target: each shot also hits the next target in reach, paid on its own.
+local WEAPONS = {
+  -- The laser turret's beam. 65 damage a second, halfway between firearm (50) and piercing (80)
+  -- rounds in a gun turret; about 15 kJ of fuel per damage.
+  [UPGRADE.LASER] = {category = "laser", damage = 13, damage_type = "laser", cooldown = 12, range = 20,
+    shot_energy = 200000, beam = "gizmo-laser-turret-beam", beam_ticks = 10},
+  -- The destroyer's electric beam, which no biter resists. 120 damage a second, about 13 kJ of fuel
+  -- per damage.
+  [UPGRADE.LASER_2] = {category = "laser", damage = 30, damage_type = "electric", cooldown = 15, range = 20,
+    shot_energy = 400000, beam = "gizmo-laser-beam", beam_ticks = 20},
+  -- The Mk2 beam at two targets at once: 120 damage a second on each, 240 in all.
+  [UPGRADE.LASER_3] = {category = "laser", damage = 30, damage_type = "electric", cooldown = 15, range = 20,
+    shot_energy = 400000, beam = "gizmo-laser-beam", beam_ticks = 20, has_second_target = true},
+}
+-- Best first: the drone fires the first one installed.
+local WEAPON_ORDER = {UPGRADE.LASER_3, UPGRADE.LASER_2, UPGRADE.LASER}
 -- Light around the drone, as bright and wide as a small lamp (size 40 tiles, intensity 0.9; the
 -- light_medium sprite is 300 px) and, like a lamp, only once it gets dark. The Mk2 upgrade makes
 -- it MK2_FACTOR times as wide and as bright.
@@ -366,14 +382,25 @@ local function keep_laser(pet)
   end
 end
 
-script.on_configuration_changed(function()
+-- Up to 1.0.9 the laser upgrade was the destroyer's beam, which is now its Mk2 stage: drones that
+-- had it keep that beam.
+local LASER_SPLIT_VERSION = "1.0.10"
+local function is_from_before_laser_split(changes)
+  local gizmo = changes.mod_changes[script.mod_name]
+  return gizmo ~= nil and gizmo.old_version ~= nil
+    and helpers.compare_versions(gizmo.old_version, LASER_SPLIT_VERSION) < 0
+end
+
+script.on_configuration_changed(function(changes)
   init_storage()
   -- Left by older versions, which tracked the missiles on their way.
   storage.incoming_missiles = nil
+  local should_upgrade_laser = is_from_before_laser_split(changes)
   for player_index, pet in pairs(storage.pets) do
     apply_pet_defaults(pet)
     remove_ammo_inventory(pet, game.get_player(player_index))
     keep_laser(pet)
+    if should_upgrade_laser and pet.upgrades[UPGRADE.LASER] then pet.upgrades[UPGRADE.LASER_2] = true end
     destroy_drone(pet)
   end
 end)
@@ -773,14 +800,21 @@ local function burn_fuel(pet)
   end
 end
 
--- What the laser does for this force: its damage scaled by the force's laser damage research, at a
--- fire rate sped up by laser shooting speed research.
-local function laser_stats(force)
-  local multiplier = 1 + force.get_ammo_damage_modifier(LASER.category)
+-- The best weapon the drone has (WEAPONS), or nil before its first laser stage.
+local function current_weapon(pet)
+  for _, id in ipairs(WEAPON_ORDER) do
+    if has_upgrade(pet, id) then return WEAPONS[id] end
+  end
+end
+
+-- What a weapon does for this force: its damage scaled by the force's damage research for its
+-- category, at a fire rate sped up by that category's shooting speed research.
+local function weapon_stats(weapon, force)
+  local multiplier = 1 + force.get_ammo_damage_modifier(weapon.category)
   return {
-    damages = {{amount = LASER.damage * multiplier, type = LASER.damage_type}},
-    cooldown = LASER.cooldown / (1 + force.get_gun_speed_modifier(LASER.category)),
-    range = LASER.range,
+    damages = {{amount = weapon.damage * multiplier, type = weapon.damage_type}},
+    cooldown = weapon.cooldown / (1 + force.get_gun_speed_modifier(weapon.category)),
+    range = weapon.range,
   }
 end
 
@@ -793,16 +827,16 @@ local function apply_damages(drone, character, target, damages)
 end
 
 -- The beam is only a picture; the damage is applied here.
-local function fire_laser(drone, character, target, damages)
+local function fire_weapon(weapon, stats, drone, character, target)
   drone.surface.create_entity{
-    name = LASER_BEAM,
+    name = weapon.beam,
     position = drone.position,
     source = drone,
     source_offset = DRONE_SPRITE_OFFSET,
     target = target,
-    duration = LASER_BEAM_DURATION_TICKS,
+    duration = weapon.beam_ticks,
   }
-  apply_damages(drone, character, target, damages)
+  apply_damages(drone, character, target, stats.damages)
 end
 
 local function orientation_toward(drone, target)
@@ -810,7 +844,7 @@ local function orientation_toward(drone, target)
   return orientation_of(to.x - from.x, to.y - from.y)
 end
 
--- Whether the laser (laser_stats) reaches the nearest edge of the target's bounding box.
+-- Whether the weapon (weapon_stats) reaches the nearest edge of the target's bounding box.
 local function is_in_attack_range(drone, target, weapon)
   if not (target and target.valid) then return false end
   local from = drone.position
@@ -863,10 +897,11 @@ end
 -- Gun turret priority rules: the nearest enemy of the first listed kind in range wins; with none
 -- in range, the nearest enemy of any kind, unless unlisted targets are ignored.
 -- Returns the target and its rank, or nil.
-local function find_target(pet, drone, force, weapon)
+-- excluded: an enemy to pass over (the one already shot this time), or nil.
+local function find_target(pet, drone, force, weapon, excluded)
   local range = weapon.range + TARGET_SEARCH_MARGIN
   local function is_in_reach(target)
-    return is_in_attack_range(drone, target, weapon)
+    return target ~= excluded and is_in_attack_range(drone, target, weapon)
   end
   for index = 1, PRIORITY_SLOT_COUNT do
     local name = pet.priority_targets[index]
@@ -907,16 +942,17 @@ end
 
 -- Like a gun turret: picks targets by the priority list, re-checking every RETARGET_DELAY_TICKS
 -- so a more important enemy that comes into range takes over, and turns to face the target before
--- firing the laser. Every shot is paid from the fuel.
+-- firing its best weapon. Every shot is paid from the fuel.
 local function try_attack(player, pet, tick)
   local drone = pet.entity
   local character = player.character
-  if not (has_upgrade(pet, UPGRADE.LASER) and is_switched_on(pet, SWITCH.ATTACK) and is_powered(pet) and drone and drone.valid and character) then
+  local weapon = current_weapon(pet)
+  if not (weapon and is_switched_on(pet, SWITCH.ATTACK) and is_powered(pet) and drone and drone.valid and character) then
     pet.target = nil
     return
   end
 
-  local stats = laser_stats(player.force)
+  local stats = weapon_stats(weapon, player.force)
   if tick >= pet.next_search_tick or not is_valid_target(pet, drone, pet.target, stats) then
     pet.next_search_tick = tick + RETARGET_DELAY_TICKS
     pet.target = pick_target(pet, drone, player.force, stats)
@@ -925,9 +961,18 @@ local function try_attack(player, pet, tick)
   if not target then return end
   if math.abs(turn_between(pet.facing, orientation_toward(drone, target))) > AIM_TOLERANCE then return end
   if tick < pet.next_shot_tick or not is_in_attack_range(drone, target, stats) then return end
-  if not try_spend_energy(pet, energy_cost(pet, LASER.shot_energy)) then return end
+  if not try_spend_energy(pet, energy_cost(pet, weapon.shot_energy)) then return end
 
-  fire_laser(drone, character, target, stats.damages)
+  fire_weapon(weapon, stats, drone, character, target)
+  if weapon.has_second_target then
+    -- A first target the shot killed is gone from the searches anyway.
+    local second = find_target(pet, drone, player.force, stats, target.valid and target or nil)
+    if second and try_spend_energy(pet, energy_cost(pet, weapon.shot_energy)) then
+      fire_weapon(weapon, stats, drone, character, second)
+    end
+  end
+  -- The same swirl as for finished support work; firing on keeps it up.
+  start_addon_effect(pet, tick, ADDON_FX.ACTION)
   -- Speed modules shorten the cooldown on top of the force's shooting speed research.
   pet.next_shot_tick = next_ready_tick(pet.next_shot_tick, tick, stats.cooldown / (1 + module_effects(pet).speed))
 end
