@@ -1,4 +1,15 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.0.8
+Date: 16. 12. 2026
+  Features:
+    - Eight drone looks, 1-1 to 4, picked under "Drone custom" in the drone's window.
+    - 1-2 is the default look; the bat drone of 1.0.7 is 4.
+  Changes:
+    - The Prism cannon laser is now the only weapon and costs 100 steel plates, with no prerequisite.
+    - Vulcan pod, Vulcan pod Mk2 and Missile pod are removed; a drone that had any of them gets the laser.
+  Graphics:
+    - New thumbnail.
+---------------------------------------------------------------------------------------------------
 Version: 1.0.7
 Date: 15. 12. 2026
   Graphics:
