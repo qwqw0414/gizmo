@@ -1,4 +1,11 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.0.9
+Date: 16. 12. 2026
+  Features:
+    - New control "Open or close Gizmo window" toggles the window from anywhere. It has no key by default.
+    - New per-player setting "Open window by clicking Gizmo", on by default.
+    - With it off, clicking Gizmo does not open the window, and Gizmo slides away from your cursor when you hover it.
+---------------------------------------------------------------------------------------------------
 Version: 1.0.8
 Date: 16. 12. 2026
   Features:
