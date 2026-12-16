@@ -1,12 +1,13 @@
 local util = require("util")
+local DRONE_MODELS = require("drone_models")
 
 -- The drone's own sheets: 16 facings in rows of 4, frame 0 facing north and then turning
 -- clockwise; control.lua picks the picture through graphics_variation. Powered, the fans are drawn
 -- spinning (motion blurred); the "-off" sheet is the same drone switched off or out of fuel, its
 -- lights dark and fans still. Each has a shadow sheet: the silhouette in black, like vanilla (the
--- game sets how dark shadows are). The pictures come in blocks, one picture per frame, in the
--- order below; control.lua's PICTURE_BLOCKS must match it.
-local PICTURE_BLOCKS = {"drone", "drone-off"}
+-- game sets how dark shadows are). Each model in DRONE_MODELS is its own entity, as one entity
+-- holds at most 255 pictures: one picture per frame, powered and then switched off; control.lua
+-- counts them the same way.
 local FRAME_SIZE = 144
 local SHEET_COLUMNS = 4
 local FRAME_COUNT = 16
@@ -22,17 +23,6 @@ local ICON = "__base__/graphics/icons/spidertron.png"
 local SELECTION_BOX = {{-0.9, -1.9}, {0.9, -0.1}}
 -- Above the default (50) so the drone wins the click when it hovers over a building.
 local SELECTION_PRIORITY = 60
-
--- The same shots a gun turret makes; damage is applied by control.lua.
-local GUNSHOT_SOUND_FILE_COUNT = 4
-local GUNSHOT_VOLUME = 0.4
-local gunshot_variations = {}
-for index = 1, GUNSHOT_SOUND_FILE_COUNT do
-  gunshot_variations[#gunshot_variations + 1] = {
-    filename = "__base__/sound/fight/gun-turret-gunshot-" .. index .. ".ogg",
-    volume = GUNSHOT_VOLUME,
-  }
-end
 
 local function sheet_layer(sheet, suffix, frame_index, shift)
   return {
@@ -79,26 +69,7 @@ local function empty_slot_sprite(name, file_name)
   }
 end
 
--- The missile stage flies the rocket launcher's rocket with its explosion and scorch mark, but no
--- damage: the hit is reported to control.lua (on_script_trigger_effect), which applies it.
-local missile = table.deepcopy(data.raw["projectile"]["rocket"])
-missile.name = "gizmo-missile"
-local missile_effects = {}
-for _, effect in pairs(missile.action.action_delivery.target_effects) do
-  if effect.type ~= "damage" then missile_effects[#missile_effects + 1] = effect end
-end
-missile_effects[#missile_effects + 1] = {type = "script", effect_id = "gizmo-missile-hit"}
-missile.action.action_delivery.target_effects = missile_effects
-
--- The gun's muzzle flash: the turret's small gunshot, drawn where control.lua puts it (the middle
--- of the lifted drone) instead of the default explosion height of 1 tile above that, and over the
--- drone's body rather than hidden under it (explosions draw below air-object by default).
-local gunshot_muzzle = table.deepcopy(data.raw["explosion"]["explosion-gunshot-small"])
-gunshot_muzzle.name = "gizmo-gunshot-muzzle"
-gunshot_muzzle.height = 0
-gunshot_muzzle.render_layer = "air-entity-info-icon"
-
--- The laser stage looks and sounds like the destroyer's electric beam. The beam is only a picture:
+-- The laser looks and sounds like the destroyer's electric beam. The beam is only a picture:
 -- control.lua applies the damage, so its own action is removed.
 local laser_beam = table.deepcopy(data.raw["beam"]["electric-beam"])
 laser_beam.name = "gizmo-laser-beam"
@@ -140,18 +111,22 @@ for _, source in ipairs(TASK_BEAM_SOURCES) do
   task_beams[#task_beams + 1] = beam
 end
 
-local pictures = {}
-for _, sheet in ipairs(PICTURE_BLOCKS) do
-  for frame_index = 0, FRAME_COUNT - 1 do
-    pictures[#pictures + 1] = drone_picture(sheet, frame_index)
+local function drone_pictures(model)
+  local pictures = {}
+  for _, sheet in ipairs({model, model .. "-off"}) do
+    for frame_index = 0, FRAME_COUNT - 1 do
+      pictures[#pictures + 1] = drone_picture(sheet, frame_index)
+    end
   end
+  return pictures
 end
 
-data:extend({
-  {
+for _, model in ipairs(DRONE_MODELS) do
+  data:extend({{
     -- No `minable`, so players cannot pick it up; it is made indestructible at runtime.
     type = "simple-entity-with-owner",
-    name = "gizmo-drone",
+    name = "gizmo-drone-" .. model,
+    localised_name = {"entity-name.gizmo-drone"},
     icon = ICON,
     flags = {
       "placeable-off-grid", "not-on-map", "not-blueprintable", "not-deconstructable",
@@ -165,8 +140,11 @@ data:extend({
     selection_box = SELECTION_BOX,
     selection_priority = SELECTION_PRIORITY,
     render_layer = "air-object",
-    pictures = pictures,
-  },
+    pictures = drone_pictures(model),
+  }})
+end
+
+data:extend({
   {
     -- Fires on the same click that opens entity GUIs; the handler checks whether the drone was under the cursor.
     type = "custom-input",
@@ -174,7 +152,6 @@ data:extend({
     key_sequence = "",
     linked_game_control = "open-gui",
   },
-  {type = "sound", name = "gizmo-gunshot", category = "weapon", variations = gunshot_variations},
   -- Spidertron sounds, which suit a small mech: the door for the window, the power-up for a
   -- finished research, the power-down for running out of fuel.
   {type = "sound", name = "gizmo-open", category = "gui-effect",
@@ -193,10 +170,6 @@ data:extend({
   {type = "sound", name = "gizmo-resource-delete", category = "game-effect",
     filename = "__core__/sound/deconstruct-large.ogg", volume = 0.7},
   laser_beam,
-  missile,
-  gunshot_muzzle,
-  {type = "sound", name = "gizmo-missile-launch", category = "weapon",
-    filename = "__base__/sound/fight/rocket-launcher.ogg", volume = 0.7},
   empty_slot_sprite("gizmo-empty-fuel-slot", "empty-fuel-slot"),
   empty_slot_sprite("gizmo-empty-module-slot", "empty-module-slot"),
 })
