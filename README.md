@@ -45,7 +45,9 @@ Gizmo burns a little fuel even while idle (one coal lasts about 2 minutes) and m
 
 | Research | Cost | Effect |
 |---|---|---|
-| Prism cannon | 100 steel plates | The destroyer's laser attack, electric damage no biter resists |
+| Prism cannon Mk1 | 50 steel plates | The laser turret's beam |
+| Prism cannon Mk2 | 100 advanced circuits | The destroyer's electric beam, which no biter resists (needs Mk1) |
+| Prism cannon Mk3 | 100 processing units | The Mk2 beam at two targets at once (needs Mk2) |
 | Lumen lamp | 10 electronic circuits | Lights up the drone's surroundings after dark |
 | Lumen lamp Mk2 | 10 advanced circuits | 1.5x brighter and wider light (needs Lumen lamp) |
 | Sentinel scanner | 50 electronic circuits | Charts the map 96 tiles around every 2 seconds |
@@ -58,11 +60,15 @@ Gizmo burns a little fuel even while idle (one coal lasts about 2 minutes) and m
 
 ## Combat
 
-Gizmo's only weapon is the Prism cannon, a laser. It needs no ammo: every shot is paid in fuel, and the beam leaves from the middle of the drone. The vanilla laser weapons damage and laser shooting speed research apply.
+Gizmo fires the best Prism cannon stage it has. It needs no ammo: every shot is paid in fuel, and the beam leaves from the middle of the drone. The vanilla laser weapons damage and laser shooting speed research apply to every stage.
 
-| Weapon | Damage | Shots per second | Range | Fuel per shot |
-|---|---|---|---|---|
-| Prism cannon | 30 electric | 4 | 20 | 400 kJ |
+| Stage | Damage | Shots per second | DPS | Range | Fuel per shot |
+|---|---|---|---|---|---|
+| Mk1 | 13 laser | 5 | 65 | 20 | 200 kJ |
+| Mk2 | 30 electric | 4 | 120 | 20 | 400 kJ |
+| Mk3 | 30 electric, two targets | 4 each | 240 (120 a target) | 20 | 400 kJ a target |
+
+Mk1 sits between firearm (50) and piercing (80) magazines in a gun turret. Mk3 fires a second beam at the next target in reach, picked by the same priority list; with only one enemy in reach it fires like Mk2.
 
 ## Geo shifter
 
