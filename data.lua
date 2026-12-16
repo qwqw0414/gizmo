@@ -152,6 +152,13 @@ data:extend({
     key_sequence = "",
     linked_game_control = "open-gui",
   },
+  {
+    -- Opens and closes the window from anywhere. No default key, so it clashes with nothing until
+    -- the player binds one.
+    type = "custom-input",
+    name = "gizmo-toggle-window",
+    key_sequence = "",
+  },
   -- Spidertron sounds, which suit a small mech: the door for the window, the power-up for a
   -- finished research, the power-down for running out of fuel.
   {type = "sound", name = "gizmo-open", category = "gui-effect",

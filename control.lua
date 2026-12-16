@@ -17,6 +17,11 @@ local IDLE_RADIUS = 2.5
 local FOLLOW_SMOOTHING = 0.1
 -- Past this the drone jumps straight to its spot (fast vehicles, teleports).
 local SNAP_DISTANCE = 40
+-- With click-to-open off, the drone slides a quarter turn around its owner when they hover it, so a
+-- click there reaches what is behind it: about 3.5 tiles, clear of its 1.8-tile selection box, at
+-- its usual follow pace. Within the arrive distance it is back to following.
+local DODGE_TURN = math.pi / 2
+local DODGE_ARRIVE_DISTANCE = 0.1
 -- Ignore tiny steps so the drone does not flicker between facings.
 local FACING_MIN_STEP = 0.005
 -- Most the body turns per tick (orientation, 1 = full circle): half a turn takes 25 ticks.
@@ -130,6 +135,9 @@ local UI = {
   MODEL_DROPDOWN = "gizmo-model",
 }
 local OPEN_INPUT = "gizmo-open"
+-- Unbound until the player picks a key in the game's controls (data.lua).
+local TOGGLE_INPUT = "gizmo-toggle-window"
+local OPEN_ON_CLICK_SETTING = "gizmo-open-on-click"
 -- Each retrofit's name and description get a fixed width (px): the panel has no width of its own,
 -- so text left to stretch would be squeezed away.
 -- Spacing (px) that keeps the three panels and the drone panel's sections lined up: sections get even
@@ -442,15 +450,18 @@ local function spawn_drone(pet, player, character, position)
   pet.has_logged_teleport_failure = false
 end
 
--- The drone follows its owner, keeping to the side of them it is on.
+-- The drone follows its owner, keeping to the side of them it is on; while it dodges the cursor
+-- (pet.dodge_side, see on_selected_entity_changed) it heads for that side instead.
 local function move_drone(pet, owner_position)
   local entity = pet.entity
   local current = entity.position
-  local side = math.atan2(current.y - owner_position.y, current.x - owner_position.x)
+  local side = pet.dodge_side or math.atan2(current.y - owner_position.y, current.x - owner_position.x)
   local target = idle_spot(owner_position, side)
   local dx = target.x - current.x
   local dy = target.y - current.y
-  if math.sqrt(dx * dx + dy * dy) < SNAP_DISTANCE then
+  local distance = math.sqrt(dx * dx + dy * dy)
+  if distance < DODGE_ARRIVE_DISTANCE then pet.dodge_side = nil end
+  if distance < SNAP_DISTANCE then
     dx = dx * FOLLOW_SMOOTHING
     dy = dy * FOLLOW_SMOOTHING
   end
@@ -1696,12 +1707,42 @@ local function open_window(player, pet)
   player.opened = window
 end
 
--- Only the owner can open their own drone's window.
+-- Only the owner can open their own drone's window, and only by clicking it unless they turned that
+-- off (settings.lua) for the toggle key alone.
 script.on_event(OPEN_INPUT, function(event)
   local player = game.get_player(event.player_index)
   local pet = storage.pets[event.player_index]
   local selected = player.selected
   if not (pet and selected and selected == pet.entity) then return end
+  if not player.mod_settings[OPEN_ON_CLICK_SETTING].value then return end
+  open_window(player, pet)
+  player.play_sound{path = DRONE_SOUND.OPEN}
+end)
+
+-- With click-to-open off, the drone gets out from under its owner's cursor: the game gives no
+-- cursor position, but hovering selects it, so the cursor is on it and a spot a quarter turn round
+-- the owner is away from it.
+script.on_event(defines.events.on_selected_entity_changed, function(event)
+  local player = game.get_player(event.player_index)
+  local pet = storage.pets[event.player_index]
+  if not (pet and pet.entity and player.selected == pet.entity and player.character) then return end
+  if player.mod_settings[OPEN_ON_CLICK_SETTING].value then return end
+  local drone_position = pet.entity.position
+  local owner_position = player.character.position
+  local side = math.atan2(drone_position.y - owner_position.y, drone_position.x - owner_position.x)
+  pet.dodge_side = side + DODGE_TURN
+end)
+
+-- The toggle key works from anywhere, but only while the drone is out, as for a click.
+script.on_event(TOGGLE_INPUT, function(event)
+  local player = game.get_player(event.player_index)
+  local window = player.gui.screen[UI.WINDOW]
+  if window then
+    window.destroy()
+    return
+  end
+  local pet = storage.pets[event.player_index]
+  if not (pet and pet.entity and pet.entity.valid) then return end
   open_window(player, pet)
   player.play_sound{path = DRONE_SOUND.OPEN}
 end)
