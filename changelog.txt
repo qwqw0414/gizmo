@@ -1,4 +1,16 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.0.10
+Date: 16. 12. 2026
+  Features:
+    - The Prism cannon now has three stages: Mk1 (50 steel plates), Mk2 (100 advanced circuits) and Mk3 (100 processing units).
+    - Mk1 fires the laser turret's beam at 65 damage a second.
+    - Mk2 fires the destroyer's electric beam at 120 damage a second.
+    - Mk3 fires the Mk2 beam at two targets at once.
+  Graphics:
+    - Gizmo shows its work swirl while attacking too.
+  Changes:
+    - A drone that had the Prism cannon keeps the destroyer beam: it gets Mk1 and Mk2.
+---------------------------------------------------------------------------------------------------
 Version: 1.0.9
 Date: 16. 12. 2026
   Features:
