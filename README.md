@@ -1,58 +1,69 @@
-# Gizmo (기즈모)
-
-플레이어를 따라다니는 펫 드론 모드입니다. 창에서 연료를 넣고 드론 연구를 진행하면 전투, 건설, 수리, 정찰, 조명은 물론 자원 이동과 삭제까지 해냅니다.
+# Gizmo
 
 A pet drone that follows you around. Fuel it and research upgrades from its window: it fights, builds, repairs, scouts, lights the night and even moves or deletes resource patches.
 
 - Factorio 2.1
-- Space Age: 선택 (Optional). 있으면 Gleba 열매 이펙트와 테슬라 빔 연출이 추가됩니다.
+- Space Age: optional. With it, Gizmo gets the Gleba fruit effects and the tesla beam.
 
-![기즈모 드론](screenshots/drone.png)
+![Gizmo drone](screenshots/drone.png)
 
-![기즈모 창](screenshots/window.png)
+![Gizmo window](screenshots/window.png)
 
-## 사용법
+## Usage
 
-- 모든 플레이어 곁에 기즈모가 자동으로 나타나 따라다닙니다.
-- 기즈모를 클릭하면 창이 열립니다. 왼쪽부터 캐릭터 인벤토리, 드론, 드론 연구 패널입니다.
-- 상단 스위치로 드론 전체를 켜고 끕니다. 꺼져 있으면 따라다니기만 하고 연료를 쓰지 않습니다.
-- 드론 관리창의 드론 연구 패널 맨 아래 "드론 커스텀"에서 생김새를 고릅니다(1-1 ~ 4, 기본 1-2). 드론마다 따로 정하며 바로 바뀝니다.
+- Every player gets a Gizmo that appears next to them and follows them.
+- Click Gizmo to open its window. From left to right: your inventory, the drone, and the drone research panel.
+- The switch at the top turns the whole drone on or off. Switched off, it only follows you and burns no fuel.
+- Pick Gizmo's look under "Drone custom" at the bottom of the drone research panel (1-1 to 4, default 1-2). Each drone keeps its own look, and a change shows at once.
 
-## 드론 패널
+## Drone custom
 
-| 섹션 | 내용 |
+![The eight drone looks](screenshots/looks.png)
+
+| Look | Description |
 |---|---|
-| 기체 | 화학 연료 칸과 연료 바, 모듈 칸 (속도, 효율 모듈) |
-| 전투 | 공격 스위치, 공격 우선순위, 목록 외 적 무시 |
-| 보조 | 자동 건설, 자동 수리, 조명, 스캐너 스위치, 지오 시프터 도구 |
+| 1-1, 1-2, 1-3 | The type 1 airframe in three colours (1-2 is the default) |
+| 2-1, 2-2, 2-3 | The type 2 airframe in three colours |
+| 3 | The type 3 airframe |
+| 4 | The bat drone used up to 1.0.7 |
 
-연료는 대기 중에도 조금씩 쓰이고(석탄 1개 약 2분), 공격, 건설, 자원 작업에는 더 쓰입니다. 속도 모듈은 공격과 건설을 빠르게 하는 대신 연료를 더 쓰고, 효율 모듈은 연료를 아낍니다. 연료가 떨어지면 자동차처럼 기즈모 위에 연료 경고 아이콘이 깜빡이고 기즈모가 멈춥니다.
+Every look turns in 16 directions. Powered, its fans spin; switched off or out of fuel, its lights go dark and its fans stop. A look only changes the picture, not how the drone performs.
 
-## 드론 연구
+## Drone panel
 
-| 연구 | 재료 | 기능 |
+| Section | Contents |
+|---|---|
+| Airframe | Chemical fuel slots with a fuel bar, and module slots (speed, efficiency) |
+| Combat | Attack switch, target priority list, ignore unlisted enemies |
+| Support | Auto construction, auto repair, light and scanner switches, Geo shifter tools |
+
+Gizmo burns a little fuel even while idle (one coal lasts about 2 minutes) and more for attacking, building and resource work. Speed modules make attacks and construction faster but burn more fuel; efficiency modules save fuel. Out of fuel, a fuel warning icon blinks over Gizmo, as on a car, and it stops working.
+
+## Drone research
+
+| Research | Cost | Effect |
 |---|---|---|
-| 프리즘 캐논 | 강철판 100 | 디스트로이어 레이저 공격, 저항 없는 전기 피해 |
-| 루멘 램프 | 전자 회로 10 | 어두울 때 드론 주변을 밝힘 |
-| 루멘 램프 Mk2 | 고급 회로 10 | 조명 밝기와 범위 1.5배 (루멘 램프 필요) |
-| 센티널 스캐너 | 전자 회로 50 | 2초마다 주변 96칸의 지도를 밝힘 |
-| 아키텍트 코어 | 전자 회로 100 | 주변 15칸의 건설, 철거, 업그레이드를 수행 |
-| 리페어 암 | 전자 회로 100 | 수리 팩 없이 연료로 주변 건물 자동 수리 |
-| 확장 소켓 Mk1 | 고급 회로 100 | 모듈 칸 2개 |
-| 확장 소켓 Mk2 | 처리 장치 100 | 모듈 칸 2개 추가 (Mk1 필요) |
-| 지오 시프터 | 처리 장치 1000 | 자원 이동, 삭제 |
-| 아이소토프 리액터 | 우라늄-235 100 | 연료 없이 무제한 가동 |
+| Prism cannon | 100 steel plates | The destroyer's laser attack, electric damage no biter resists |
+| Lumen lamp | 10 electronic circuits | Lights up the drone's surroundings after dark |
+| Lumen lamp Mk2 | 10 advanced circuits | 1.5x brighter and wider light (needs Lumen lamp) |
+| Sentinel scanner | 50 electronic circuits | Charts the map 96 tiles around every 2 seconds |
+| Architect core | 100 electronic circuits | Builds, deconstructs and upgrades within 15 tiles |
+| Repair arm | 100 electronic circuits | Repairs nearby buildings on fuel, no repair packs needed |
+| Expansion socket Mk1 | 100 advanced circuits | 2 module slots |
+| Expansion socket Mk2 | 100 processing units | 2 more module slots (needs Mk1) |
+| Geo shifter | 1000 processing units | Moves and deletes resources |
+| Isotope reactor | 100 uranium-235 | Runs without fuel, forever |
 
-## 전투
+## Combat
 
-무기는 프리즘 캐논(레이저) 하나입니다. 탄약 없이 한 발마다 연료를 쓰고, 레이저는 드론 몸체 가운데에서 나갑니다. 피해에는 바닐라 레이저 무기 피해와 사격 속도 연구가 적용됩니다.
+Gizmo's only weapon is the Prism cannon, a laser. It needs no ammo: every shot is paid in fuel, and the beam leaves from the middle of the drone. The vanilla laser weapons damage and laser shooting speed research apply.
 
-| 무기 | 피해 | 초당 발사 | 사거리 | 한 발 연료 |
+| Weapon | Damage | Shots per second | Range | Fuel per shot |
 |---|---|---|---|---|
-| 프리즘 캐논 | 전기 30 | 4 | 20 | 400 kJ |
+| Prism cannon | 30 electric | 4 | 20 | 400 kJ |
 
-## 지오 시프터
+## Geo shifter
 
-- **자원 이동**: 드래그해 자원을 고른 뒤 옮길 곳에 클릭합니다. R로 회전, Q로 취소합니다. 같은 자원 위에 놓으면 매장량이 합쳐지고, 다른 자원 위에는 놓을 수 없습니다. 다른 행성으로는 옮길 수 없습니다.
-- **자원 삭제**: 드래그한 영역의 자원을 없앱니다.
-- 자원 1칸당 연료를 쓰며, 작업을 마치면 기즈모가 한 바퀴 돌며 작업 위치로 빔을 쏩니다.
+- **Move resources**: drag over resources, then click where they go. R rotates, Q cancels. On the same resource the amounts add up; another resource blocks the move. Resources cannot be moved to another planet.
+- **Delete resources**: removes the resources in the dragged area.
+- Every resource tile costs fuel. When the work is done, Gizmo spins once and zaps the work area with a beam.
