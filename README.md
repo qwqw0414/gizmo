@@ -15,6 +15,7 @@ A pet drone that follows you around. Fuel it and research upgrades from its wind
 - Click Gizmo to open its window. From left to right: your inventory, the drone, and the drone research panel.
 - The "Open or close Gizmo window" key in Settings > Controls toggles the window from anywhere. It has no key until you bind one.
 - If you keep opening the window by accident, turn off "Open window by clicking Gizmo" in Settings > Mod settings > Per player; then only the key opens it, and Gizmo flies out from under your cursor when you hover it, so your click reaches what is behind it.
+- To switch Gizmo's auto construction together with your personal roboport, turn on "Sync auto construction with personal roboport" in Settings > Mod settings > Per player. Then the game's personal roboport toggle also switches auto construction, and Gizmo's switch also toggles your personal roboport.
 - The switch at the top turns the whole drone on or off. Switched off, it only follows you and burns no fuel.
 - Pick Gizmo's look under "Drone custom" at the bottom of the drone research panel (1-1 to 4, default 1-2). Each drone keeps its own look, and a change shows at once.
 
