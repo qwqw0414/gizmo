@@ -136,6 +136,7 @@ local OPEN_INPUT = "gizmo-open"
 -- Unbound until the player picks a key in the game's controls (data.lua).
 local TOGGLE_INPUT = "gizmo-toggle-window"
 local OPEN_ON_CLICK_SETTING = "gizmo-open-on-click"
+local SYNC_ROBOPORT_SETTING = "gizmo-sync-personal-roboport"
 -- Each retrofit's name and description get a fixed width (px): the panel has no width of its own,
 -- so text left to stretch would be squeezed away.
 -- Spacing (px) that keeps the three panels and the drone panel's sections lined up: sections get even
@@ -1961,8 +1962,24 @@ script.on_event(defines.events.on_gui_switch_state_changed, function(event)
   local pet = storage.pets[event.player_index]
   if not (switch and pet) then return end
   pet.switches[switch] = element.switch_state == SWITCH_STATE.ON
-  update_window(game.get_player(event.player_index), pet)
+  local player = game.get_player(event.player_index)
+  local character = player.character
+  if switch == SWITCH.BUILD and character and player.mod_settings[SYNC_ROBOPORT_SETTING].value then
+    character.allow_dispatching_robots = pet.switches[switch]
+  end
+  update_window(player, pet)
 end)
+
+-- With the sync setting on, auto construction follows the game's personal roboport toggle. Its
+-- shortcut and key raise no event, so the character's flag is read every tick.
+local function sync_build_switch(player, pet)
+  local character = player.character
+  if not (character and player.mod_settings[SYNC_ROBOPORT_SETTING].value) then return end
+  local is_allowed = character.allow_dispatching_robots
+  if pet.switches[SWITCH.BUILD] == is_allowed then return end
+  pet.switches[SWITCH.BUILD] = is_allowed
+  update_window(player, pet)
+end
 
 script.on_event(defines.events.on_gui_closed, function(event)
   local element = event.element
@@ -1992,6 +2009,7 @@ script.on_event(defines.events.on_tick, function(event)
       update_addon_effect(pet, event.tick)
       try_attack(player, pet, event.tick)
       turn_drone(pet)
+      sync_build_switch(player, pet)
       try_auto_build(player, pet, event.tick)
       repair_arm.update(player, pet, event.tick)
       scanner.update(player, pet, event.tick)

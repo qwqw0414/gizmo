@@ -7,4 +7,12 @@ data:extend({
     setting_type = "runtime-per-user",
     default_value = true,
   },
+  {
+    -- On: Gizmo's auto construction switch and the game's personal roboport toggle (shortcut or
+    -- key) are kept the same, whichever one is flipped (control.lua).
+    type = "bool-setting",
+    name = "gizmo-sync-personal-roboport",
+    setting_type = "runtime-per-user",
+    default_value = false,
+  },
 })
