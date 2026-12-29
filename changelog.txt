@@ -1,4 +1,10 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.0.11
+Date: 30. 12. 2026
+  Features:
+    - New per-player setting "Sync auto construction with personal roboport", off by default.
+    - With it on, the game's personal roboport toggle also switches Gizmo's auto construction, and Gizmo's switch also toggles your personal roboport.
+---------------------------------------------------------------------------------------------------
 Version: 1.0.10
 Date: 16. 12. 2026
   Features:
